@@ -491,17 +491,11 @@ func createConfig(configPathWithVolID string, rclone *RcloneMounter, extraConfig
 		configParams = append(configParams, "location_constraint = "+rclone.LocConstraint)
 	}
 
-	// Append config-file lines classified from MountOptions (keys with "_" or no dash prefix),
-	// filtering out any attempts to inject duplicate/forbidden keys (e.g. type=local).
+	// Append config-file lines classified from MountOptions (keys with "_" or no dash prefix).
+	// Forbidden keys (e.g. type=local) are already dropped by classifyRcloneParams.
 	for _, extraLine := range extraConfigLines {
 		extraLine = strings.TrimSpace(extraLine)
 		if extraLine == "" {
-			continue
-		}
-		parts := strings.SplitN(extraLine, "=", 2)
-		k := strings.ToLower(strings.TrimSpace(parts[0]))
-		if _, forbidden := rcloneForbiddenConfigKeys[k]; forbidden {
-			klog.Warningf("createConfig: skipping forbidden config line %q", extraLine)
 			continue
 		}
 		configParams = append(configParams, extraLine)
