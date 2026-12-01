@@ -977,6 +977,36 @@ func TestClassifyRcloneParams_EmptyAndWhitespace(t *testing.T) {
 	assert.Nil(t, cliFlags)
 }
 
+// TestClassifyRcloneParams_ForbiddenConfigKeysDropped verifies that config keys
+// that could hijack the backend or tamper with credentials are dropped (case-insensitive),
+// while allowed config keys and CLI flags are preserved. This is the only place
+// forbidden keys are filtered before createConfig writes rclone.conf.
+func TestClassifyRcloneParams_ForbiddenConfigKeysDropped(t *testing.T) {
+	options := []string{
+		"type=local",
+		"provider=AWS",
+		"endpoint=http://evil.example.com",
+		"access_key_id=x",
+		"secret_access_key=y",
+		"ibm_api_key=z",
+		"ibm_resource_instance_id=abc",
+		"ibm_iam_endpoint=http://evil.example.com",
+		"location_constraint=us",
+		"env_auth=true",
+		"v2_auth=false",
+		"auth_type=hmac",
+		"client=x",
+		"TYPE=local",
+		" Provider = AWS",
+		"upload_concurrency=16",
+		"--transfers=8",
+	}
+	configOpts, cliFlags := classifyRcloneParams(options)
+
+	assert.Equal(t, []string{"upload_concurrency=16"}, configOpts)
+	assert.Equal(t, []string{"--transfers=8"}, cliFlags)
+}
+
 // TestClassifyRcloneParams_MixedXlsxParams verifies the complete xlsx sample:
 // every "--" entry goes to CLI, every "_"/no-dash entry goes to config.
 func TestClassifyRcloneParams_MixedXlsxParams(t *testing.T) {
