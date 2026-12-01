@@ -18,6 +18,7 @@ import (
 	"github.com/IBM/ibm-object-csi-driver/pkg/mounter"
 	mounterUtils "github.com/IBM/ibm-object-csi-driver/pkg/mounter/utils"
 	"github.com/IBM/ibm-object-csi-driver/pkg/utils"
+	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -161,7 +162,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 
 	// Validate user-provided bucketName or fetch and validate temp bucket from PV.
 	if secretMap["bucketName"] != "" {
-		if err := utils.ValidateBucketName(secretMap["bucketName"]); err != nil {
+		if err := validation.ValidateBucketName(secretMap["bucketName"]); err != nil {
 			klog.Errorf("Invalid bucketName in secret: %v", err)
 			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q in secret: %v", secretMap["bucketName"], err))
 		}
@@ -177,7 +178,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 			return nil, status.Error(codes.Internal, "unable to fetch bucket name from pv")
 		}
 
-		if err := utils.ValidateBucketName(tempBucketName); err != nil {
+		if err := validation.ValidateBucketName(tempBucketName); err != nil {
 			klog.Errorf("Invalid bucketName from PV: %v", err)
 			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q from PV: %v", tempBucketName, err))
 		}
@@ -186,7 +187,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	}
 
 	if objectPath := secretMap["objectPath"]; objectPath != "" {
-		if err := utils.ValidateObjectPath(objectPath); err != nil {
+		if err := validation.ValidateObjectPath(objectPath); err != nil {
 			klog.Errorf("Invalid objectPath in secret: %v", err)
 			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
 		}

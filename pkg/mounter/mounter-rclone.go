@@ -24,7 +24,7 @@ import (
 
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
 	"github.com/IBM/ibm-object-csi-driver/pkg/mounter/utils"
-	driverutils "github.com/IBM/ibm-object-csi-driver/pkg/utils"
+	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"k8s.io/klog/v2"
 )
 
@@ -121,7 +121,6 @@ var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"v2_auth":                  {},
 	"auth_type":                {},
 	"client":                   {},
-	"service_id":               {},
 }
 
 type RcloneMounterParams struct {
@@ -345,11 +344,11 @@ func (rclone *RcloneMounter) Mount(source string, target string) error {
 	klog.Info("-RcloneMounter Mount-")
 	klog.Infof("Mount args:\n\tsource: <%s>\n\ttarget: <%s>", source, target)
 
-	if err := driverutils.ValidateBucketName(rclone.BucketName); err != nil {
+	if err := validation.ValidateBucketName(rclone.BucketName); err != nil {
 		klog.Errorf("RcloneMounter Mount: invalid bucket name %q: %v", rclone.BucketName, err)
 		return err
 	}
-	if err := driverutils.ValidateObjectPath(rclone.ObjectPath); err != nil {
+	if err := validation.ValidateObjectPath(rclone.ObjectPath); err != nil {
 		klog.Errorf("RcloneMounter Mount: invalid object path %q: %v", rclone.ObjectPath, err)
 		return err
 	}
