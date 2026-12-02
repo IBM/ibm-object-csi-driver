@@ -227,6 +227,11 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
+	// iamEndpoint resolved above (secret, then storage class params) is what gets stored in the PV
+	// and used at mount time, so use the same value for bucket operations.
+	if iamEndpoint != "" {
+		creds.IAMEndpoint = iamEndpoint
+	}
 	klog.Infof("cosEndpoint and locationConstraint getting paased to ObjectStorageSession: %s, %s", endPoint, locationConstraint)
 	sess := cs.cosSession.NewObjectStorageSession(endPoint, locationConstraint, creds, cs.Logger)
 
@@ -392,6 +397,10 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 
 		secretMapCustom := parseCustomSecret(secret)
 		klog.Info("custom secret parameters parsed successfully, length of custom secret: ", len(secretMapCustom))
+		// iamEndpoint stored in the PV at creation time takes precedence, same as cosEndpoint and locationConstraint
+		if pvIAMEndpoint := pv.Spec.CSI.VolumeAttributes["iamEndpoint"]; pvIAMEndpoint != "" {
+			secretMapCustom["iamEndpoint"] = pvIAMEndpoint
+		}
 		secretMap = secretMapCustom
 	}
 
