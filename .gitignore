@@ -1,2 +1,8 @@
 .idea
 bin
+*.log
+*.yaml
+*.md
+HackerOne_Report-*
+examples
+logs
