@@ -403,6 +403,99 @@ func TestNodePublishVolume(t *testing.T) {
 	}
 }
 
+// capturingMounterFactory records the params NodePublishVolume passes to NewMounter.
+type capturingMounterFactory struct {
+	mounter.FakeMounterFactory
+	captured mounter.MounterParams
+}
+
+func (c *capturingMounterFactory) NewMounter(params mounter.MounterParams) mounter.Mounter {
+	c.captured = params
+	return c.FakeMounterFactory.NewMounter(params)
+}
+
+func TestNodePublishVolumeParamPrecedence(t *testing.T) {
+	baseReq := func(volCtx, secrets map[string]string) *csi.NodePublishVolumeRequest {
+		return &csi.NodePublishVolumeRequest{
+			VolumeId:   testVolumeID,
+			TargetPath: testTargetPath,
+			VolumeCapability: &csi.VolumeCapability{
+				AccessMode: &csi.VolumeCapability_AccessMode{Mode: volumeCapabilities[0]},
+			},
+			VolumeContext: volCtx,
+			Secrets:       secrets,
+		}
+	}
+	statsWithPVBucket := utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
+		CheckMountFn:          func(string) error { return nil },
+		GetBucketNameFromPVFn: func(string) (string, error) { return "temp-bucket-from-pv", nil },
+	})
+
+	testCases := []struct {
+		testCaseName string
+		volCtx       map[string]string
+		secrets      map[string]string
+		expected     map[string]string
+		absent       []string
+	}{
+		{
+			testCaseName: "PV volumeAttributes win over secret",
+			volCtx: map[string]string{
+				"bucketName": "pv-bucket", "cosEndpoint": "pv-cos", "locationConstraint": "pv-loc",
+				"iamEndpoint": "pv-iam", "objectPath": "pv-path", "mounter": constants.RClone, "client": "pv-client",
+			},
+			secrets: map[string]string{
+				"bucketName": "secret-bucket", "cosEndpoint": "secret-cos", "locationConstraint": "secret-loc",
+				"iamEndpoint": "secret-iam", "objectPath": "secret-path", "mounter": constants.S3FS, "client": "secret-client",
+			},
+			expected: map[string]string{
+				"bucketName": "pv-bucket", "cosEndpoint": "pv-cos", "locationConstraint": "pv-loc",
+				"iamEndpoint": "pv-iam", "objectPath": "pv-path", "mounter": constants.RClone, "client": "pv-client",
+			},
+		},
+		{
+			testCaseName: "secret used when PV volumeAttributes are empty",
+			volCtx:       map[string]string{"cosEndpoint": "pv-cos"},
+			secrets: map[string]string{
+				"bucketName": "secret-bucket", "locationConstraint": "secret-loc",
+				"iamEndpoint": "secret-iam", "objectPath": "secret-path", "mounter": constants.S3FS,
+			},
+			expected: map[string]string{
+				"bucketName": "secret-bucket", "cosEndpoint": "pv-cos", "locationConstraint": "secret-loc",
+				"iamEndpoint": "secret-iam", "objectPath": "secret-path", "mounter": constants.S3FS,
+			},
+		},
+		{
+			testCaseName: "iamEndpoint falls back to driver default; temp bucket read from PV; optional keys omitted",
+			volCtx:       map[string]string{"cosEndpoint": "pv-cos"},
+			secrets:      map[string]string{},
+			expected: map[string]string{
+				"bucketName": "temp-bucket-from-pv", "cosEndpoint": "pv-cos", "iamEndpoint": constants.PublicIAMEndpoint,
+			},
+			absent: []string{"objectPath", "locationConstraint", "client", "mounter"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.testCaseName, func(t *testing.T) {
+			factory := &capturingMounterFactory{}
+			ns := nodeServer{
+				S3Driver: &S3Driver{iamEndpoint: constants.PublicIAMEndpoint},
+				Stats:    statsWithPVBucket,
+				Mounter:  factory,
+			}
+			_, err := ns.NodePublishVolume(ctx, baseReq(tc.volCtx, tc.secrets))
+			assert.NoError(t, err)
+			for k, v := range tc.expected {
+				assert.Equal(t, v, factory.captured.SecretMap[k], "SecretMap[%s]", k)
+			}
+			for _, k := range tc.absent {
+				assert.NotContains(t, factory.captured.SecretMap, k)
+			}
+		})
+	}
+}
+
 func TestNodeUnpublishVolume(t *testing.T) {
 	testCases := []struct {
 		testCaseName     string
