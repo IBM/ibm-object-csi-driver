@@ -199,12 +199,16 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		params["mounter"] = mounter
 	}
 
-	iamEndpoint := secretMap["iamEndpoint"]
-	if iamEndpoint == "" {
-		iamEndpoint = params["iamEndpoint"]
+	// iamEndpoint priority: 1. secret, 2. storage class param, 3. driver env (IAM_ENDPOINT / default).
+	// Only user-provided values (1, 2) end up in params and hence the PV;
+	// the env value is used for bucket operations only, so nodes keep using their own default.
+	iamEndpoint := cs.iamEndpoint
+	if val := params["iamEndpoint"]; val != "" {
+		iamEndpoint = val
 	}
-	if iamEndpoint != "" {
-		params["iamEndpoint"] = iamEndpoint
+	if val := secretMap["iamEndpoint"]; val != "" {
+		iamEndpoint = val
+		params["iamEndpoint"] = val
 	}
 
 	bucketName = secretMap["bucketName"]
@@ -236,8 +240,7 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
-	// iamEndpoint resolved above (secret, then storage class params) is what gets stored in the PV
-	// and used at mount time, so use the same value for bucket operations.
+	// Use the iamEndpoint resolved above (secret > storage class > env) for bucket operations.
 	if iamEndpoint != "" {
 		creds.IAMEndpoint = iamEndpoint
 	}
