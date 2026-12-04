@@ -134,6 +134,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeId: testVolumeName,
 					VolumeContext: map[string]string{
 						"userProvidedBucket": "false",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 						"mounter":            "s3fs",
@@ -570,6 +571,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         bucketName,
 						"userProvidedBucket": "true",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 					},
@@ -673,6 +675,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         bucketName,
 						"userProvidedBucket": "true",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 					},
@@ -753,6 +756,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         "",
 						"userProvidedBucket": "false",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"cosEndpoint":        "test-endpoint",
 						"locationConstraint": "test-region",
 						"mounter":            "s3fs",
@@ -842,7 +846,7 @@ func TestCreateVolumeIAMEndpointResolution(t *testing.T) {
 	}{
 		{"secret wins over storage class param", "https://secret-iam", "https://param-iam", "https://secret-iam", "https://secret-iam"},
 		{"storage class param used when secret empty, and used for bucket ops", "", "https://param-iam", "https://param-iam", "https://param-iam"},
-		{"driver default used for bucket ops when none provided; not stored in PV", "", "", constants.PublicIAMEndpoint, ""},
+		{"driver env default used and stored in PV when none provided", "", "", constants.PublicIAMEndpoint, constants.PublicIAMEndpoint},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.testCaseName, func(t *testing.T) {
