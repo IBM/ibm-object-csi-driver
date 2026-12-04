@@ -200,15 +200,11 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 	}
 
 	// iamEndpoint priority: 1. secret, 2. storage class param, 3. driver env (IAM_ENDPOINT / default).
-	// Only user-provided values (1, 2) end up in params and hence the PV;
-	// the env value is used for bucket operations only, so nodes keep using their own default.
-	iamEndpoint := cs.iamEndpoint
-	if val := params["iamEndpoint"]; val != "" {
-		iamEndpoint = val
-	}
+	// The resolved value is always stored in params and hence in the PV.
 	if val := secretMap["iamEndpoint"]; val != "" {
-		iamEndpoint = val
 		params["iamEndpoint"] = val
+	} else if params["iamEndpoint"] == "" && cs.iamEndpoint != "" {
+		params["iamEndpoint"] = cs.iamEndpoint
 	}
 
 	bucketName = secretMap["bucketName"]
@@ -236,13 +232,9 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		klog.Infof("BucketVersioning value that will be set via storage class params: %s", bucketVersioning)
 	}
 
-	creds, err := getObjectStorageCredentialsFromSecret(secretMap, cs.iamEndpoint)
+	creds, err := getObjectStorageCredentialsFromSecret(secretMap, params["iamEndpoint"])
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
-	}
-	// Use the iamEndpoint resolved above (secret > storage class > env) for bucket operations.
-	if iamEndpoint != "" {
-		creds.IAMEndpoint = iamEndpoint
 	}
 	klog.Infof("cosEndpoint and locationConstraint getting paased to ObjectStorageSession: %s, %s", endPoint, locationConstraint)
 	sess := cs.cosSession.NewObjectStorageSession(endPoint, locationConstraint, creds, cs.Logger)
