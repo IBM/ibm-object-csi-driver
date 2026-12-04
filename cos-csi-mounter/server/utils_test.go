@@ -685,3 +685,31 @@ func TestPathValidator_AbsResolverFails_ReturnsError(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to resolve absolute mount path")
 }
+
+func TestValidateBucketTarget_ObjectPath(t *testing.T) {
+	valid := []struct{ mounter, bucket string }{
+		{constants.RClone, "ibmcos:my-bucket"},
+		{constants.RClone, "ibmcos:my-bucket/a..b/c"},
+		{constants.RClone, "ibmcos:my-bucket/dir/file.txt"},
+		{constants.S3FS, "my-bucket"},
+		{constants.S3FS, "my-bucket:/dir/sub"},
+		{constants.S3FS, "my-bucket:dir/sub"},
+		{constants.S3FS, "my-bucket:/a..b/c"},
+		{constants.S3FS, "my-bucket:/..a/b"},
+	}
+	for _, tc := range valid {
+		assert.NoError(t, validateBucketTarget(tc.mounter, tc.bucket), "%s %s", tc.mounter, tc.bucket)
+	}
+
+	invalid := []struct{ mounter, bucket string }{
+		{constants.RClone, "ibmcos:my-bucket/../etc"},
+		{constants.RClone, "ibmcos:my-bucket/a/../../etc"},
+		{constants.S3FS, "my-bucket:/../etc"},
+		{constants.S3FS, "my-bucket:../etc"},
+		{constants.S3FS, "my-bucket://../etc"},
+		{constants.S3FS, "my-bucket:/a/b/.."},
+	}
+	for _, tc := range invalid {
+		assert.Error(t, validateBucketTarget(tc.mounter, tc.bucket), "%s %s", tc.mounter, tc.bucket)
+	}
+}
