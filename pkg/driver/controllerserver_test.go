@@ -100,6 +100,7 @@ func TestCreateVolume(t *testing.T) {
 						"userProvidedBucket": "true",
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
+						"iamEndpoint":        "https://testIamEndpoint",
 					},
 				},
 			},
@@ -133,6 +134,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeId: testVolumeName,
 					VolumeContext: map[string]string{
 						"userProvidedBucket": "false",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 						"mounter":            "s3fs",
@@ -192,6 +194,7 @@ func TestCreateVolume(t *testing.T) {
 						constants.BucketVersioning: "true",
 						"locationConstraint":       "test-region",
 						"cosEndpoint":              "test-endpoint",
+						"iamEndpoint":              "https://testIamEndpoint",
 						"objectPath":               "test/object/path",
 					},
 				},
@@ -568,6 +571,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         bucketName,
 						"userProvidedBucket": "true",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 					},
@@ -671,6 +675,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         bucketName,
 						"userProvidedBucket": "true",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"locationConstraint": "test-region",
 						"cosEndpoint":        "test-endpoint",
 					},
@@ -751,6 +756,7 @@ func TestCreateVolume(t *testing.T) {
 					VolumeContext: map[string]string{
 						"bucketName":         "",
 						"userProvidedBucket": "false",
+						"iamEndpoint":        constants.PublicIAMEndpoint,
 						"cosEndpoint":        "test-endpoint",
 						"locationConstraint": "test-region",
 						"mounter":            "s3fs",
@@ -803,6 +809,111 @@ func TestCreateVolume(t *testing.T) {
 		if !reflect.DeepEqual(tc.expectedResp, actualResp) {
 			t.Errorf("Expected response:\n%+v\nGot:\n%+v", tc.expectedResp, actualResp)
 		}
+	}
+}
+
+// credsCapturingSessionFactory records the credentials passed to NewObjectStorageSession.
+type credsCapturingSessionFactory struct {
+	s3client.FakeCOSSessionFactory
+	creds *s3client.ObjectStorageCredentials
+}
+
+func (f *credsCapturingSessionFactory) NewObjectStorageSession(endpoint, region string, creds *s3client.ObjectStorageCredentials, lgr *zap.Logger) s3client.ObjectStorageSession {
+	f.creds = creds
+	return f.FakeCOSSessionFactory.NewObjectStorageSession(endpoint, region, creds, lgr)
+}
+
+func TestCreateVolumeIAMEndpointResolution(t *testing.T) {
+	baseSecret := func(iam string) map[string]string {
+		s := map[string]string{
+			constants.AccessKey:  "testAccessKey",
+			constants.SecretKey:  "testSecretKey",
+			"cosEndpoint":        "test-endpoint",
+			"locationConstraint": "test-region",
+			"bucketName":         bucketName,
+		}
+		if iam != "" {
+			s["iamEndpoint"] = iam
+		}
+		return s
+	}
+	testCases := []struct {
+		testCaseName  string
+		secretIAM     string
+		paramIAM      string
+		expectedIAM   string
+		expectedInCtx string
+	}{
+		{"secret wins over storage class param", "https://secret-iam", "https://param-iam", "https://secret-iam", "https://secret-iam"},
+		{"storage class param used when secret empty, and used for bucket ops", "", "https://param-iam", "https://param-iam", "https://param-iam"},
+		{"driver env default used and stored in PV when none provided", "", "", constants.PublicIAMEndpoint, constants.PublicIAMEndpoint},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.testCaseName, func(t *testing.T) {
+			factory := &credsCapturingSessionFactory{}
+			cs := &controllerServer{
+				S3Driver:   &S3Driver{iamEndpoint: constants.PublicIAMEndpoint},
+				cosSession: factory,
+				Stats:      utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{}),
+			}
+			params := map[string]string{}
+			if tc.paramIAM != "" {
+				params["iamEndpoint"] = tc.paramIAM
+			}
+			resp, err := cs.CreateVolume(ctx, &csi.CreateVolumeRequest{
+				Name: testVolumeName,
+				VolumeCapabilities: []*csi.VolumeCapability{
+					{AccessMode: &csi.VolumeCapability_AccessMode{Mode: volumeCapabilities[0]}},
+				},
+				Parameters: params,
+				Secrets:    baseSecret(tc.secretIAM),
+			})
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedIAM, factory.creds.IAMEndpoint)
+			assert.Equal(t, tc.expectedInCtx, resp.Volume.VolumeContext["iamEndpoint"])
+		})
+	}
+}
+
+func TestDeleteVolumeIAMEndpointFromPV(t *testing.T) {
+	secretData := map[string][]byte{
+		constants.AccessKey: []byte("testAccessKey"),
+		constants.SecretKey: []byte("testSecretKey"),
+		"iamEndpoint":       []byte("https://secret-iam"),
+	}
+	testCases := []struct {
+		testCaseName string
+		pvIAM        string
+		expectedIAM  string
+	}{
+		{"PV iamEndpoint wins over secret", "https://pv-iam", "https://pv-iam"},
+		{"secret iamEndpoint used when PV has none", "", "https://secret-iam"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.testCaseName, func(t *testing.T) {
+			factory := &credsCapturingSessionFactory{}
+			cs := &controllerServer{
+				S3Driver:   &S3Driver{iamEndpoint: constants.PublicIAMEndpoint},
+				cosSession: factory,
+				Stats: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
+					GetPVFn: func(string) (*v1.PersistentVolume, error) {
+						return &v1.PersistentVolume{Spec: v1.PersistentVolumeSpec{
+							PersistentVolumeSource: v1.PersistentVolumeSource{CSI: &v1.CSIPersistentVolumeSource{
+								NodePublishSecretRef: &v1.SecretReference{Name: testSecretName, Namespace: testSecretNs},
+								VolumeAttributes: map[string]string{
+									"cosEndpoint": "pv-cos", "locationConstraint": "pv-loc", "iamEndpoint": tc.pvIAM,
+								},
+							}},
+						}}, nil
+					},
+					GetSecretFn:      func(string, string) (*v1.Secret, error) { return &v1.Secret{Data: secretData}, nil },
+					BucketToDeleteFn: func(string) (string, error) { return bucketName, nil },
+				}),
+			}
+			_, err := cs.DeleteVolume(ctx, &csi.DeleteVolumeRequest{VolumeId: testVolumeID})
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedIAM, factory.creds.IAMEndpoint)
+		})
 	}
 }
 

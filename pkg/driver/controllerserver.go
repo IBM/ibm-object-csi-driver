@@ -195,6 +195,14 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		params["mounter"] = mounter
 	}
 
+	// iamEndpoint priority: 1. secret, 2. storage class param, 3. driver env (IAM_ENDPOINT / default).
+	// The resolved value is always stored in params and hence in the PV.
+	if val := secretMap["iamEndpoint"]; val != "" {
+		params["iamEndpoint"] = val
+	} else if params["iamEndpoint"] == "" && cs.iamEndpoint != "" {
+		params["iamEndpoint"] = cs.iamEndpoint
+	}
+
 	bucketName = secretMap["bucketName"]
 
 	// Check for bucketVersioning parameter
@@ -215,7 +223,7 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		klog.Infof("BucketVersioning value that will be set via storage class params: %s", bucketVersioning)
 	}
 
-	creds, err := getObjectStorageCredentialsFromSecret(secretMap, cs.iamEndpoint)
+	creds, err := getObjectStorageCredentialsFromSecret(secretMap, params["iamEndpoint"])
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
@@ -384,6 +392,10 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 
 		secretMapCustom := parseCustomSecret(secret)
 		klog.Info("custom secret parameters parsed successfully, length of custom secret: ", len(secretMapCustom))
+		// iamEndpoint stored in the PV at creation time takes precedence, same as cosEndpoint and locationConstraint
+		if pvIAMEndpoint := pv.Spec.CSI.VolumeAttributes["iamEndpoint"]; pvIAMEndpoint != "" {
+			secretMapCustom["iamEndpoint"] = pvIAMEndpoint
+		}
 		secretMap = secretMapCustom
 	}
 
