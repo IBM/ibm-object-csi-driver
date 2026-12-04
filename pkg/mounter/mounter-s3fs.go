@@ -23,7 +23,6 @@ import (
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
 	"github.com/IBM/ibm-object-csi-driver/pkg/mounter/utils"
 	pkgutils "github.com/IBM/ibm-object-csi-driver/pkg/utils"
-	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"k8s.io/klog/v2"
 )
 
@@ -131,15 +130,6 @@ func NewS3fsMounter(params S3fsMounterParams) Mounter {
 func (s3fs *S3fsMounter) Mount(source string, target string) error {
 	klog.Info("-S3FSMounter Mount-")
 	klog.Infof("Mount args:\n\tsource: <%s>\n\ttarget: <%s>", source, target)
-
-	if err := validation.ValidateBucketName(s3fs.BucketName); err != nil {
-		klog.Errorf("S3FSMounter Mount: invalid bucket name %q: %v", s3fs.BucketName, err)
-		return err
-	}
-	if err := validation.ValidateObjectPath(s3fs.ObjectPath); err != nil {
-		klog.Errorf("S3FSMounter Mount: invalid object path %q: %v", s3fs.ObjectPath, err)
-		return err
-	}
 
 	var s3fsCredDir string
 	if mountWorker {

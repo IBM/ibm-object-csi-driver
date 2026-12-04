@@ -669,10 +669,18 @@ func TestS3FSMount_WorkerNode_InjectedBucketName_CannotOverridePath(t *testing.T
 	// a duplicate "path" key that the server would honour (keeping the last one).
 	// After the fix, encoding/json escapes the quotes, so the payload stays a
 	// single-object document and "path" keeps the legitimate target value.
+	// Bucket name validation is done upstream (NodePublishVolume) and by the
+	// cos-csi-mounter server, so Mount() itself must only guarantee safe encoding.
 	mountWorker = true
 
 	MakeDir = func(_ string, _ os.FileMode) error { return nil }
 	writePassWrap = func(_, _ string) error { return nil }
+
+	var capturedPayload string
+	mounterRequest = func(payload, _ string) error {
+		capturedPayload = payload
+		return nil
+	}
 
 	attackBucketName := `b","path":"/var/lib/kubelet/pods/victim/volumes/kubernetes.io~csi/pvc-victim/mount","z":"`
 	legitimateTarget := "/var/lib/kubelet/pods/legit/volumes/x"
@@ -686,8 +694,18 @@ func TestS3FSMount_WorkerNode_InjectedBucketName_CannotOverridePath(t *testing.T
 	}
 
 	err := s3fs.Mount("source", legitimateTarget)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "length must be between 3 and 63 characters")
+	assert.NoError(t, err)
+
+	var parsed map[string]interface{}
+	assert.NoError(t, json.Unmarshal([]byte(capturedPayload), &parsed),
+		"payload must remain valid JSON: %s", capturedPayload)
+
+	// "path" must keep the legitimate target, not the injected victim path.
+	assert.Equal(t, legitimateTarget, parsed["path"])
+	// The attack string stays a single escaped string value under "bucket".
+	assert.Contains(t, parsed["bucket"], attackBucketName)
+	_, hasZ := parsed["z"]
+	assert.False(t, hasZ, "injected key must not appear at top level")
 }
 
 func TestS3FSMount_WorkerNode_InjectedTargetPath_PayloadIsValidJSON(t *testing.T) {
