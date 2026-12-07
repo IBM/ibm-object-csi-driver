@@ -476,14 +476,7 @@ func createConfig(configPathWithVolID string, rclone *RcloneMounter, extraConfig
 	}
 
 	// Append config-file lines classified from MountOptions (keys with "_" or no dash prefix).
-	// Forbidden keys (e.g. type=local) are already dropped by classifyRcloneParams.
-	for _, extraLine := range extraConfigLines {
-		extraLine = strings.TrimSpace(extraLine)
-		if extraLine == "" {
-			continue
-		}
-		configParams = append(configParams, extraLine)
-	}
+	configParams = append(configParams, extraConfigLines...)
 
 	if err := MakeDir(configPathWithVolID, 0755); // #nosec G301: used for rclone
 	err != nil {
