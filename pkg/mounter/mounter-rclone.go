@@ -165,11 +165,6 @@ func classifyRcloneParams(options []string) (configOpts []string, cliFlags []str
 			cliFlags = append(cliFlags, opt)
 		} else {
 			// Contains "_" or has no leading dash → config file opt
-			normalizedKey := strings.ToLower(key)
-			if _, forbidden := rcloneForbiddenConfigKeys[normalizedKey]; forbidden {
-				klog.Warningf("Dropping forbidden config option in classifyRcloneParams: %s", key)
-				continue
-			}
 			configOpts = append(configOpts, opt)
 		}
 	}
@@ -308,6 +303,13 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 		}
 		parts := strings.SplitN(line, "=", 2)
 		key := strings.TrimSpace(parts[0])
+		normalizedKey := strings.ToLower(key)
+
+		// Drop forbidden config keys (e.g. type=local)
+		if _, forbidden := rcloneForbiddenConfigKeys[normalizedKey]; forbidden {
+			klog.Warningf("Dropping forbidden mountOptions key: %s", key)
+			continue
+		}
 
 		if len(parts) == 2 {
 			mountOptsMap[key] = strings.TrimSpace(parts[1])
