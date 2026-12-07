@@ -57,33 +57,35 @@
 				
 				<option value="file0">github.com/IBM/ibm-object-csi-driver/cmd/main.go (54.9%)</option>
 				
-				<option value="file1">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/rclone.go (97.4%)</option>
+				<option value="file1">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/rclone.go (94.6%)</option>
 				
-				<option value="file2">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/s3fs.go (92.3%)</option>
+				<option value="file2">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/s3fs.go (84.8%)</option>
 				
 				<option value="file3">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/server.go (82.5%)</option>
 				
-				<option value="file4">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/utils.go (92.6%)</option>
+				<option value="file4">github.com/IBM/ibm-object-csi-driver/cos-csi-mounter/server/utils.go (93.1%)</option>
 				
-				<option value="file5">github.com/IBM/ibm-object-csi-driver/pkg/driver/controllerserver.go (92.6%)</option>
+				<option value="file5">github.com/IBM/ibm-object-csi-driver/pkg/driver/controllerserver.go (92.1%)</option>
 				
 				<option value="file6">github.com/IBM/ibm-object-csi-driver/pkg/driver/fileOps.go (100.0%)</option>
 				
 				<option value="file7">github.com/IBM/ibm-object-csi-driver/pkg/driver/identityserver.go (100.0%)</option>
 				
-				<option value="file8">github.com/IBM/ibm-object-csi-driver/pkg/driver/nodeserver.go (96.4%)</option>
+				<option value="file8">github.com/IBM/ibm-object-csi-driver/pkg/driver/nodeserver.go (92.5%)</option>
 				
 				<option value="file9">github.com/IBM/ibm-object-csi-driver/pkg/driver/s3-driver.go (91.4%)</option>
 				
 				<option value="file10">github.com/IBM/ibm-object-csi-driver/pkg/driver/server.go (69.5%)</option>
 				
-				<option value="file11">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-rclone.go (94.9%)</option>
+				<option value="file11">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-rclone.go (95.0%)</option>
 				
 				<option value="file12">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-s3fs.go (96.2%)</option>
 				
 				<option value="file13">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter.go (22.6%)</option>
 				
 				<option value="file14">github.com/IBM/ibm-object-csi-driver/pkg/s3client/s3client.go (89.2%)</option>
+				
+				<option value="file15">github.com/IBM/ibm-object-csi-driver/pkg/validation/validation.go (100.0%)</option>
 				
 				</select>
 			</div>
@@ -295,6 +297,7 @@ func checkCosCsiMounterSocketHealth() error <span class="cov8" title="3">{
 import (
         "encoding/json"
         "fmt"
+        "os"
         "regexp"
         "strings"
 
@@ -314,6 +317,8 @@ var rcloneFlagPattern = regexp.MustCompile(`^--([a-z][a-z0-9-]*)(?:=(.*))?$`)
 // are rejected to prevent accidental or malicious override of a validated
 // parameter (e.g. trying to override --config via add-mount-param).
 var rcloneKnownFlags = jsonFieldNames(RCloneArgs{})
+
+var ReadConfigFile = os.ReadFile
 
 // validateAddMountParam validates every comma-separated token in the add-mount-param
 // string. Each token must look like --flag or --flag=value (lowercase rclone
@@ -335,6 +340,58 @@ func validateAddMountParam(extra string) error <span class="cov7" title="9">{
                 }</span>
         }
         <span class="cov5" title="4">return nil</span>
+}
+
+func validateRcloneConfigFile(configPath string) error <span class="cov9" title="19">{
+        if configPath == "" </span><span class="cov8" title="15">{
+                return nil
+        }</span>
+        <span class="cov5" title="4">content, err := ReadConfigFile(configPath)
+        if err != nil </span><span class="cov0" title="0">{
+                return fmt.Errorf("cannot read rclone config file: %w", err)
+        }</span>
+
+        <span class="cov5" title="4">lines := strings.Split(string(content), "\n")
+        typeCount := 0
+        sectionCount := 0
+
+        for lineNum, line := range lines </span><span class="cov8" title="14">{
+                line = strings.TrimSpace(line)
+                if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") </span><span class="cov3" title="2">{
+                        continue</span>
+                }
+
+                <span class="cov8" title="12">if strings.HasPrefix(line, "[") &amp;&amp; strings.HasSuffix(line, "]") </span><span class="cov5" title="4">{
+                        sectionCount++
+                        section := strings.TrimSpace(line[1 : len(line)-1])
+                        if section != "ibmcos" </span><span class="cov1" title="1">{
+                                return fmt.Errorf("invalid section [%s] in rclone config at line %d; only [ibmcos] is permitted", section, lineNum+1)
+                        }</span>
+                        <span class="cov4" title="3">continue</span>
+                }
+
+                <span class="cov7" title="8">parts := strings.SplitN(line, "=", 2)
+                if len(parts) == 2 </span><span class="cov7" title="8">{
+                        k := strings.ToLower(strings.TrimSpace(parts[0]))
+                        v := strings.TrimSpace(parts[1])
+
+                        if k == "type" </span><span class="cov5" title="5">{
+                                typeCount++
+                                if strings.ToLower(v) != "s3" </span><span class="cov1" title="1">{
+                                        return fmt.Errorf("invalid backend type %q in rclone config at line %d; only 's3' is permitted", v, lineNum+1)
+                                }</span>
+                        }
+                }
+        }
+
+        <span class="cov3" title="2">if sectionCount != 1 </span><span class="cov0" title="0">{
+                return fmt.Errorf("expected exactly 1 section [ibmcos] in rclone config, found %d", sectionCount)
+        }</span>
+        <span class="cov3" title="2">if typeCount != 1 </span><span class="cov1" title="1">{
+                return fmt.Errorf("expected exactly 1 'type = s3' entry in rclone config, found %d", typeCount)
+        }</span>
+
+        <span class="cov1" title="1">return nil</span>
 }
 
 type RCloneArgs struct {
@@ -451,6 +508,11 @@ func (args RCloneArgs) Validate(targetPath string) error <span class="cov10" tit
                 return fmt.Errorf("rclone config file not found")
         }</span>
 
+        <span class="cov8" title="15">if err := validateRcloneConfigFile(args.ConfigPath); err != nil </span><span class="cov0" title="0">{
+                logger.Error("rclone config file validation failed", zap.Error(err))
+                return fmt.Errorf("rclone config validation failed: %w", err)
+        }</span>
+
         // Check if value of daemon parameter is boolean "true" or "false"
         <span class="cov8" title="15">if args.Daemon != "" </span><span class="cov1" title="1">{
                 if isBool := isBoolString(args.Daemon); !isBool </span><span class="cov1" title="1">{
@@ -516,11 +578,35 @@ func (args RCloneArgs) Validate(targetPath string) error <span class="cov10" tit
 import (
         "encoding/json"
         "fmt"
+        "regexp"
         "strconv"
         "strings"
 
         "go.uber.org/zap"
 )
+
+// s3fsOptionPattern matches valid safe s3fs mount options: key or key=value
+var s3fsOptionPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(?:=[a-zA-Z0-9_./:-]+)?$`)
+
+var s3fsReservedOptions = jsonFieldNames(S3FSArgs{})
+
+func validateS3FSAddMountParam(extra string) error <span class="cov0" title="0">{
+        for _, token := range strings.Split(extra, ",") </span><span class="cov0" title="0">{
+                token = strings.TrimSpace(token)
+                if token == "" </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov0" title="0">if !s3fsOptionPattern.MatchString(token) </span><span class="cov0" title="0">{
+                        return fmt.Errorf("invalid s3fs option %q in add-mount-param", token)
+                }</span>
+                <span class="cov0" title="0">parts := strings.SplitN(token, "=", 2)
+                optName := strings.TrimSpace(parts[0])
+                if _, reserved := s3fsReservedOptions[optName]; reserved </span><span class="cov0" title="0">{
+                        return fmt.Errorf("add-mount-param: option %q is already a known parameter and cannot be set via add-mount-param", optName)
+                }</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
 
 type S3FSArgs struct {
         AllowOther              string `json:"allow_other,omitempty"`
@@ -860,6 +946,13 @@ func (args S3FSArgs) Validate(targetPath string) error <span class="cov10" title
                         " Must be of the form http://&lt;hostname&gt; or https://&lt;hostname&gt;", args.URL)
         }</span>
 
+        <span class="cov2" title="2">if args.AddMountParam != "" </span><span class="cov0" title="0">{
+                if err := validateS3FSAddMountParam(args.AddMountParam); err != nil </span><span class="cov0" title="0">{
+                        logger.Error("invalid add-mount-param value for s3fs", zap.Error(err))
+                        return err
+                }</span>
+        }
+
         <span class="cov2" title="2">return nil</span>
 }
 </pre>
@@ -929,7 +1022,7 @@ func isInvalidSync(err error) bool <span class="cov1" title="1">{
                 strings.Contains(strings.ToLower(err.Error()), "inappropriate ioctl") // catch edge cases on some platforms
 }</span>
 
-func setupSocket() (net.Listener, error) <span class="cov6" title="4">{
+func setupSocket() (net.Listener, error) <span class="cov5" title="4">{
         socketPath := filepath.Join(constants.SocketDir, constants.SocketFile)
 
         // Ensure the socket directory exists
@@ -939,7 +1032,7 @@ func setupSocket() (net.Listener, error) <span class="cov6" title="4">{
         }</span>
 
         // Check for socket file
-        <span class="cov5" title="3">if _, err := os.Stat(socketPath); err == nil </span><span class="cov1" title="1">{
+        <span class="cov4" title="3">if _, err := os.Stat(socketPath); err == nil </span><span class="cov1" title="1">{
                 if err := RemoveFile(socketPath); err != nil </span><span class="cov1" title="1">{
                         logger.Warn("Failed to remove existing socket file", zap.String("path", socketPath), zap.Error(err))
                 }</span>
@@ -947,7 +1040,7 @@ func setupSocket() (net.Listener, error) <span class="cov6" title="4">{
                 logger.Warn("Could not stat socket file", zap.String("path", socketPath), zap.Error(err))
         }</span>
 
-        <span class="cov5" title="3">logger.Info("Creating unix socket listener...", zap.String("path", socketPath))
+        <span class="cov4" title="3">logger.Info("Creating unix socket listener...", zap.String("path", socketPath))
         listener, err := UnixSocketListener("unix", socketPath)
         if err != nil </span><span class="cov1" title="1">{
                 logger.Error("Failed to create unix socket listener", zap.String("path", socketPath), zap.Error(err))
@@ -1025,15 +1118,15 @@ func main() <span class="cov0" title="0">{
         }</span>
 }
 
-func handleCosMount(mounter mounterUtils.MounterUtils, parser MounterArgsParser) gin.HandlerFunc <span class="cov10" title="9">{
-        return func(c *gin.Context) </span><span class="cov9" title="8">{
+func handleCosMount(mounter mounterUtils.MounterUtils, parser MounterArgsParser) gin.HandlerFunc <span class="cov8" title="10">{
+        return func(c *gin.Context) </span><span class="cov10" title="15">{
                 var request MountRequest
 
-                if !decodeNoDuplicateKeys(c, &amp;request) </span><span class="cov5" title="3">{
+                if !decodeNoDuplicateKeys(c, &amp;request) </span><span class="cov4" title="3">{
                         return
                 }</span>
 
-                <span class="cov7" title="5">logger.Info("New mount request with values:", zap.String("Bucket", request.Bucket), zap.String("Path", request.Path), zap.String("Mounter", request.Mounter), zap.Any("Args", redactArgsForLog(request.Args)))
+                <span class="cov9" title="12">logger.Info("New mount request with values:", zap.String("Bucket", request.Bucket), zap.String("Path", request.Path), zap.String("Mounter", request.Mounter), zap.Any("Args", redactArgsForLog(request.Args)))
 
                 if request.Mounter != constants.S3FS &amp;&amp; request.Mounter != constants.RClone </span><span class="cov1" title="1">{
                         logger.Error("invalid mounter", zap.Any("mounter", request.Mounter))
@@ -1041,14 +1134,14 @@ func handleCosMount(mounter mounterUtils.MounterUtils, parser MounterArgsParser)
                         return
                 }</span>
 
-                <span class="cov6" title="4">if request.Bucket == "" </span><span class="cov1" title="1">{
-                        logger.Error("missing bucket in request")
-                        c.JSON(http.StatusBadRequest, gin.H{"error": "missing bucket"})
+                <span class="cov8" title="11">if err := validateBucketTarget(request.Mounter, request.Bucket); err != nil </span><span class="cov7" title="8">{
+                        logger.Error("invalid bucket target in request", zap.String("bucket", request.Bucket), zap.Error(err))
+                        c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid bucket target: %v", err)})
                         return
                 }</span>
 
                 // validate mounter args
-                <span class="cov5" title="3">args, err := parser.Parse(request)
+                <span class="cov4" title="3">args, err := parser.Parse(request)
                 if err != nil </span><span class="cov1" title="1">{
                         logger.Error("failed to parse mounter args", zap.Any("mounter", request.Mounter), zap.Error(err))
 
@@ -1068,13 +1161,13 @@ func handleCosMount(mounter mounterUtils.MounterUtils, parser MounterArgsParser)
         }
 }
 
-func handleCosUnmount(mounter mounterUtils.MounterUtils) gin.HandlerFunc <span class="cov8" title="6">{
-        return func(c *gin.Context) </span><span class="cov7" title="5">{
+func handleCosUnmount(mounter mounterUtils.MounterUtils) gin.HandlerFunc <span class="cov6" title="6">{
+        return func(c *gin.Context) </span><span class="cov6" title="5">{
                 var request struct {
                         Path string `json:"path"`
                 }
 
-                if !decodeNoDuplicateKeys(c, &amp;request) </span><span class="cov5" title="3">{
+                if !decodeNoDuplicateKeys(c, &amp;request) </span><span class="cov4" title="3">{
                         return
                 }</span>
 
@@ -1107,6 +1200,7 @@ import (
         "strings"
 
         "github.com/IBM/ibm-object-csi-driver/pkg/constants"
+        "github.com/IBM/ibm-object-csi-driver/pkg/validation"
         "github.com/gin-gonic/gin"
         "go.uber.org/zap"
 )
@@ -1147,19 +1241,19 @@ func strictDecodeForUnknownFields(data json.RawMessage, v interface{}) error <sp
 
 // jsonFieldNames returns the exact JSON key names declared on the struct
 // that v points to.
-func jsonFieldNames(v interface{}) map[string]struct{} <span class="cov7" title="36">{
+func jsonFieldNames(v interface{}) map[string]struct{} <span class="cov7" title="44">{
         t := reflect.TypeOf(v)
-        for t.Kind() == reflect.Pointer </span><span class="cov7" title="36">{
+        for t.Kind() == reflect.Pointer </span><span class="cov7" title="43">{
                 t = t.Elem()
         }</span>
-        <span class="cov7" title="36">names := make(map[string]struct{}, t.NumField())
-        for i := 0; i &lt; t.NumField(); i++ </span><span class="cov10" title="144">{
+        <span class="cov7" title="44">names := make(map[string]struct{}, t.NumField())
+        for i := 0; i &lt; t.NumField(); i++ </span><span class="cov10" title="206">{
                 name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
-                if name != "" &amp;&amp; name != "-" </span><span class="cov9" title="138">{
+                if name != "" &amp;&amp; name != "-" </span><span class="cov9" title="200">{
                         names[name] = struct{}{}
                 }</span>
         }
-        <span class="cov7" title="36">return names</span>
+        <span class="cov7" title="44">return names</span>
 }
 
 // decodeNoDuplicateKeys reads the request body into v, rejecting any JSON
@@ -1171,7 +1265,7 @@ func jsonFieldNames(v interface{}) map[string]struct{} <span class="cov7" title=
 // detected with a plain exact-string comparison. It also applies
 // DisallowUnknownFields and rejects any data trailing the JSON object.
 // On error it writes the appropriate 400 response and returns false.
-func decodeNoDuplicateKeys(c *gin.Context, v interface{}) bool <span class="cov7" title="41">{
+func decodeNoDuplicateKeys(c *gin.Context, v interface{}) bool <span class="cov7" title="48">{
         body, err := io.ReadAll(c.Request.Body)
         if err != nil </span><span class="cov1" title="1">{
                 logger.Error("failed to read request body", zap.Error(err))
@@ -1180,39 +1274,39 @@ func decodeNoDuplicateKeys(c *gin.Context, v interface{}) bool <span class="cov7
         }</span>
 
         // First pass: detect duplicate top-level keys using the token stream.
-        <span class="cov7" title="40">dec := json.NewDecoder(bytes.NewReader(body))
+        <span class="cov7" title="47">dec := json.NewDecoder(bytes.NewReader(body))
         // Consume opening '{'.
         if tok, err := dec.Token(); err != nil || tok != json.Delim('{') </span><span class="cov4" title="8">{
                 logger.Error("invalid request body: expected JSON object", zap.Error(err))
                 c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: expected JSON object"})
                 return false
         }</span>
-        <span class="cov7" title="32">allowed := jsonFieldNames(v)
+        <span class="cov7" title="39">allowed := jsonFieldNames(v)
         seen := make(map[string]struct{})
-        for dec.More() </span><span class="cov8" title="70">{
+        for dec.More() </span><span class="cov8" title="98">{
                 keyTok, err := dec.Token()
                 if err != nil </span><span class="cov0" title="0">{
                         logger.Error("invalid request body: failed to read key", zap.Error(err))
                         c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: malformed JSON"})
                         return false
                 }</span>
-                <span class="cov8" title="70">key, ok := keyTok.(string)
+                <span class="cov8" title="98">key, ok := keyTok.(string)
                 if !ok </span><span class="cov0" title="0">{
                         logger.Error("invalid request body: non-string key")
                         c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: non-string key"})
                         return false
                 }</span>
-                <span class="cov8" title="70">if _, ok := allowed[key]; !ok </span><span class="cov4" title="7">{
+                <span class="cov8" title="98">if _, ok := allowed[key]; !ok </span><span class="cov4" title="7">{
                         logger.Error("invalid request body: unknown or non-exact key", zap.String("key", key))
                         c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
                         return false
                 }</span>
-                <span class="cov8" title="63">if _, exists := seen[key]; exists </span><span class="cov3" title="5">{
+                <span class="cov8" title="91">if _, exists := seen[key]; exists </span><span class="cov3" title="5">{
                         logger.Error("invalid request body: duplicate key", zap.String("key", key))
                         c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid request: duplicate key %q", key)})
                         return false
                 }</span>
-                <span class="cov8" title="58">seen[key] = struct{}{}
+                <span class="cov8" title="86">seen[key] = struct{}{}
                 // Skip the value so the loop advances to the next key.
                 if err := skipJSONValue(dec); err != nil </span><span class="cov3" title="4">{
                         logger.Error("invalid request body: failed to read value", zap.Error(err))
@@ -1222,7 +1316,7 @@ func decodeNoDuplicateKeys(c *gin.Context, v interface{}) bool <span class="cov7
         }
 
         // Second pass: unmarshal with DisallowUnknownFields.
-        <span class="cov6" title="16">dec2 := json.NewDecoder(bytes.NewReader(body))
+        <span class="cov6" title="23">dec2 := json.NewDecoder(bytes.NewReader(body))
         dec2.DisallowUnknownFields()
         if err := dec2.Decode(v); err != nil </span><span class="cov1" title="1">{
                 logger.Error("invalid request body: decode failed", zap.Error(err))
@@ -1230,59 +1324,101 @@ func decodeNoDuplicateKeys(c *gin.Context, v interface{}) bool <span class="cov7
                 return false
         }</span>
         // Reject trailing data after the JSON object.
-        <span class="cov5" title="15">if _, err := dec2.Token(); err != io.EOF </span><span class="cov3" title="4">{
+        <span class="cov6" title="22">if _, err := dec2.Token(); err != io.EOF </span><span class="cov3" title="4">{
                 logger.Error("invalid request body: unexpected trailing data")
                 c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
                 return false
         }</span>
-        <span class="cov5" title="11">return true</span>
+        <span class="cov5" title="18">return true</span>
 }
 
 // skipJSONValue advances the decoder past one complete JSON value
 // (scalar, object, or array) so the caller can move to the next key.
-func skipJSONValue(dec *json.Decoder) error <span class="cov8" title="77">{
+func skipJSONValue(dec *json.Decoder) error <span class="cov8" title="105">{
         tok, err := dec.Token()
         if err != nil </span><span class="cov3" title="4">{
                 return err
         }</span>
-        <span class="cov8" title="73">if d, ok := tok.(json.Delim); !ok || (d != '{' &amp;&amp; d != '[') </span><span class="cov8" title="49">{
+        <span class="cov8" title="101">if d, ok := tok.(json.Delim); !ok || (d != '{' &amp;&amp; d != '[') </span><span class="cov8" title="70">{
                 return nil // scalar value
         }</span>
         // Composite value: consume tokens until the matching closing delimiter.
-        <span class="cov6" title="24">for depth := 1; depth &gt; 0; </span><span class="cov9" title="105">{
+        <span class="cov6" title="31">for depth := 1; depth &gt; 0; </span><span class="cov9" title="126">{
                 tok, err := dec.Token()
                 if err != nil </span><span class="cov4" title="8">{
                         return err
                 }</span>
-                <span class="cov9" title="97">if d, ok := tok.(json.Delim); ok </span><span class="cov8" title="52">{
+                <span class="cov9" title="118">if d, ok := tok.(json.Delim); ok </span><span class="cov7" title="59">{
                         switch d </span>{
-                        case '{', '[':<span class="cov6" title="19">
+                        case '{', '[':<span class="cov5" title="19">
                                 depth++</span>
-                        case '}', ']':<span class="cov7" title="33">
+                        case '}', ']':<span class="cov7" title="40">
                                 depth--</span>
                         }
                 }
         }
-        <span class="cov6" title="16">return nil</span>
+        <span class="cov6" title="23">return nil</span>
 }
 
 // pathValidator validates that the target path resolves to an absolute path,
 // ends with "/mount", and resides strictly within one of the safe mount directories.
-func pathValidator(targetPath string) error <span class="cov8" title="63">{
+func pathValidator(targetPath string) error <span class="cov7" title="63">{
         absPath, err := absPathResolver(targetPath)
         if err != nil </span><span class="cov1" title="1">{
                 return fmt.Errorf("failed to resolve absolute mount path: %v", err)
         }</span>
         // CSI target paths must end with "/mount"
-        <span class="cov8" title="62">if !strings.HasSuffix(absPath, "/mount") </span><span class="cov4" title="8">{
+        <span class="cov7" title="62">if !strings.HasSuffix(absPath, "/mount") </span><span class="cov4" title="8">{
                 return fmt.Errorf("bad value for target path \"%v\"", targetPath)
         }</span>
-        <span class="cov8" title="54">for _, dir := range safeMountDirs </span><span class="cov8" title="57">{
-                if strings.HasPrefix(absPath, dir) </span><span class="cov8" title="52">{
+        <span class="cov7" title="54">for _, dir := range safeMountDirs </span><span class="cov7" title="57">{
+                if strings.HasPrefix(absPath, dir) </span><span class="cov7" title="52">{
                         return nil
                 }</span>
         }
         <span class="cov2" title="2">return fmt.Errorf("bad value for target path \"%v\"", targetPath)</span>
+}
+
+func validateBucketTarget(mounter, bucket string) error <span class="cov6" title="25">{
+        bucket = strings.TrimSpace(bucket)
+        if bucket == "" </span><span class="cov1" title="1">{
+                return fmt.Errorf("missing bucket in request")
+        }</span>
+
+        <span class="cov6" title="24">switch mounter </span>{
+        case constants.RClone:<span class="cov4" title="9">
+                if !strings.HasPrefix(bucket, "ibmcos:") </span><span class="cov2" title="2">{
+                        return fmt.Errorf("invalid rclone remote prefix in bucket %q: expected 'ibmcos:&lt;bucket&gt;'", bucket)
+                }</span>
+                <span class="cov4" title="7">raw := strings.TrimPrefix(bucket, "ibmcos:")
+                parts := strings.SplitN(raw, "/", 2)
+                bucketName := parts[0]
+                if err := validation.ValidateBucketName(bucketName); err != nil </span><span class="cov2" title="2">{
+                        return fmt.Errorf("invalid rclone bucket: %w", err)
+                }</span>
+                <span class="cov3" title="5">if len(parts) == 2 &amp;&amp; parts[1] != "" </span><span class="cov3" title="4">{
+                        if err := validation.ValidateObjectPath(parts[1]); err != nil </span><span class="cov2" title="2">{
+                                return fmt.Errorf("invalid rclone object path: %w", err)
+                        }</span>
+                }
+                <span class="cov2" title="3">return nil</span>
+
+        case constants.S3FS:<span class="cov5" title="15">
+                parts := strings.SplitN(bucket, ":", 2)
+                bucketName := parts[0]
+                if err := validation.ValidateBucketName(bucketName); err != nil </span><span class="cov2" title="3">{
+                        return fmt.Errorf("invalid s3fs bucket: %w", err)
+                }</span>
+                <span class="cov5" title="12">if len(parts) == 2 &amp;&amp; parts[1] != "" </span><span class="cov4" title="8">{
+                        if err := validation.ValidateObjectPath(parts[1]); err != nil </span><span class="cov3" title="4">{
+                                return fmt.Errorf("invalid s3fs object path: %w", err)
+                        }</span>
+                }
+                <span class="cov4" title="8">return nil</span>
+
+        default:<span class="cov0" title="0">
+                return fmt.Errorf("unknown mounter: %s", mounter)</span>
+        }
 }
 
 // --- Parser for Mounter Arguments ---
@@ -1321,7 +1457,7 @@ func (req *MountRequest) ParseMounterArgs() ([]string, error) <span class="cov4"
 }
 
 // isBoolString checks if a string is "true" or "false" (case-insensitive)
-func isBoolString(s string) bool <span class="cov6" title="18">{
+func isBoolString(s string) bool <span class="cov5" title="18">{
         s = strings.TrimSpace(strings.ToLower(s))
         return s == "true" || s == "false"
 }</span>
@@ -1348,22 +1484,22 @@ func fileExists(path string) (bool, error) <span class="cov2" title="3">{
 // redactArgsForLog returns a copy of the raw Args JSON with the value of
 // "passwd_file" replaced by "xxxxx", leaving all other fields unchanged.
 // If the JSON cannot be parsed, the original raw bytes are returned as-is.
-func redactArgsForLog(raw json.RawMessage) json.RawMessage <span class="cov4" title="9">{
+func redactArgsForLog(raw json.RawMessage) json.RawMessage <span class="cov5" title="16">{
         if len(raw) == 0 </span><span class="cov1" title="1">{
                 return raw
         }</span>
-        <span class="cov4" title="8">var m map[string]interface{}
+        <span class="cov5" title="15">var m map[string]interface{}
         if err := json.Unmarshal(raw, &amp;m); err != nil </span><span class="cov2" title="3">{
                 return raw
         }</span>
-        <span class="cov3" title="5">if _, ok := m["passwd_file"]; ok </span><span class="cov1" title="1">{
+        <span class="cov5" title="12">if _, ok := m["passwd_file"]; ok </span><span class="cov1" title="1">{
                 m["passwd_file"] = "xxxxx"
         }</span>
-        <span class="cov3" title="5">redacted, err := json.Marshal(m)
+        <span class="cov5" title="12">redacted, err := json.Marshal(m)
         if err != nil </span><span class="cov0" title="0">{
                 return raw
         }</span>
-        <span class="cov3" title="5">return redacted</span>
+        <span class="cov5" title="12">return redacted</span>
 }
 </pre>
 		
@@ -1393,6 +1529,7 @@ import (
         "github.com/IBM/ibm-object-csi-driver/pkg/constants"
         "github.com/IBM/ibm-object-csi-driver/pkg/s3client"
         "github.com/IBM/ibm-object-csi-driver/pkg/utils"
+        "github.com/IBM/ibm-object-csi-driver/pkg/validation"
         "github.com/aws/smithy-go"
         "github.com/container-storage-interface/spec/lib/go/csi"
         "go.uber.org/zap"
@@ -1501,9 +1638,12 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
                 klog.Info("custom secret parameters parsed successfully, length of custom secret: ", len(secretMapCustom))
 
                 if objectPath, exists := secretMapCustom["objectPath"]; exists </span><span class="cov2" title="2">{
-                        klog.Infof("volume_id:%q objectPath found in secret: %q", volumeID, objectPath)
-                        params["objectPath"] = objectPath
-                }</span> else<span class="cov0" title="0"> {
+                        if err := validation.ValidateObjectPath(objectPath); err != nil </span><span class="cov0" title="0">{
+                                return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
+                        }</span>
+                        <span class="cov2" title="2">klog.Infof("volume_id:%q objectPath found in secret: %q", volumeID, objectPath)
+                        params["objectPath"] = objectPath</span>
+                } else<span class="cov0" title="0"> {
                         klog.Infof("volume_id:%q no objectPath in secret (mounting bucket root)", volumeID)
                 }</span>
 
@@ -1565,9 +1705,14 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
         }</span>
 
         <span class="cov8" title="13">bucketName = secretMap["bucketName"]
+        if bucketName != "" </span><span class="cov6" title="8">{
+                if err := validation.ValidateBucketName(bucketName); err != nil </span><span class="cov0" title="0">{
+                        return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
+                }</span>
+        }
 
         // Check for bucketVersioning parameter
-        if val, ok := secretMap[constants.BucketVersioning]; ok &amp;&amp; val != "" </span><span class="cov2" title="2">{
+        <span class="cov8" title="13">if val, ok := secretMap[constants.BucketVersioning]; ok &amp;&amp; val != "" </span><span class="cov2" title="2">{
                 enable := strings.ToLower(strings.TrimSpace(val))
                 if enable != "true" &amp;&amp; enable != "false" </span><span class="cov1" title="1">{
                         return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Invalid BucketVersioning value in secret: %s. Value set %s. Must be 'true' or 'false'", customSecretName, val))
@@ -2237,6 +2382,7 @@ import (
         "github.com/IBM/ibm-object-csi-driver/pkg/mounter"
         mounterUtils "github.com/IBM/ibm-object-csi-driver/pkg/mounter/utils"
         "github.com/IBM/ibm-object-csi-driver/pkg/utils"
+        "github.com/IBM/ibm-object-csi-driver/pkg/validation"
         "github.com/container-storage-interface/spec/lib/go/csi"
         "google.golang.org/grpc/codes"
         "google.golang.org/grpc/status"
@@ -2378,8 +2524,13 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
                 secretMap["iamEndpoint"] = ns.iamEndpoint
         }</span>
 
-        // If bucket name wasn't provided by user, we use temp bucket created for volume.
-        <span class="cov4" title="4">if secretMap["bucketName"] == "" </span><span class="cov3" title="3">{
+        // Validate user-provided bucketName or fetch and validate temp bucket from PV.
+        <span class="cov4" title="4">if secretMap["bucketName"] != "" </span><span class="cov1" title="1">{
+                if err := validation.ValidateBucketName(secretMap["bucketName"]); err != nil </span><span class="cov0" title="0">{
+                        klog.Errorf("Invalid bucketName in secret: %v", err)
+                        return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q in secret: %v", secretMap["bucketName"], err))
+                }</span>
+        } else<span class="cov3" title="3"> {
                 tempBucketName, err := ns.Stats.GetBucketNameFromPV(volumeID)
                 if err != nil </span><span class="cov1" title="1">{
                         klog.Errorf("Unable to fetch pv %v", err)
@@ -2391,7 +2542,19 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
                         return nil, status.Error(codes.Internal, "unable to fetch bucket name from pv")
                 }</span>
 
+                <span class="cov1" title="1">if err := validation.ValidateBucketName(tempBucketName); err != nil </span><span class="cov0" title="0">{
+                        klog.Errorf("Invalid bucketName from PV: %v", err)
+                        return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q from PV: %v", tempBucketName, err))
+                }</span>
+
                 <span class="cov1" title="1">secretMap["bucketName"] = tempBucketName</span>
+        }
+
+        <span class="cov2" title="2">if objectPath := secretMap["objectPath"]; objectPath != "" </span><span class="cov1" title="1">{
+                if err := validation.ValidateObjectPath(objectPath); err != nil </span><span class="cov0" title="0">{
+                        klog.Errorf("Invalid objectPath in secret: %v", err)
+                        return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
+                }</span>
         }
 
         <span class="cov2" title="2">var defaultParamsMap = map[string]string{
@@ -3060,6 +3223,24 @@ var rcloneServerKnownFlags = map[string]struct{}{
         "write-back-cache":          {},
 }
 
+// rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
+// being specified in secret mountOptions (e.g., to prevent backend hijacking or credential tampering).
+var rcloneForbiddenConfigKeys = map[string]struct{}{
+        "type":                     {},
+        "provider":                 {},
+        "endpoint":                 {},
+        "access_key_id":            {},
+        "secret_access_key":        {},
+        "ibm_api_key":              {},
+        "ibm_resource_instance_id": {},
+        "ibm_iam_endpoint":         {},
+        "location_constraint":      {},
+        "env_auth":                 {},
+        "v2_auth":                  {},
+        "auth_type":                {},
+        "client":                   {},
+}
+
 type RcloneMounterParams struct {
         SecretMap    map[string]string
         MountOptions []string
@@ -3080,33 +3261,33 @@ type RcloneMounterParams struct {
 // Each entry in the returned cliFlags slice is already in "--key=value" form
 // (bare "--key" for boolean flags without a value).
 // Each entry in configOpts is passed verbatim into rclone.conf.
-func classifyRcloneParams(options []string) (configOpts []string, cliFlags []string) <span class="cov6" title="16">{
+func classifyRcloneParams(options []string) (configOpts []string, cliFlags []string) <span class="cov6" title="17">{
         // matches exactly "--word..." (double-dash)
         doubleDash := regexp.MustCompile(`^--`)
         // matches exactly "-&lt;single letter&gt;" (single-dash, one alpha/digit char)
         singleLetterFlag := regexp.MustCompile(`^-[a-zA-Z0-9]$`)
 
-        for _, opt := range options </span><span class="cov10" title="116">{
+        for _, opt := range options </span><span class="cov10" title="118">{
                 opt = strings.TrimSpace(opt)
                 if opt == "" </span><span class="cov3" title="3">{
                         continue</span>
                 }
                 // Split on first "=" only so values may themselves contain "="
-                <span class="cov9" title="113">parts := strings.SplitN(opt, "=", 2)
+                <span class="cov9" title="115">parts := strings.SplitN(opt, "=", 2)
                 key := strings.TrimSpace(parts[0])
 
-                if doubleDash.MatchString(key) </span><span class="cov8" title="58">{
+                if doubleDash.MatchString(key) </span><span class="cov8" title="59">{
                         // Already formatted as --key or --key=value
                         cliFlags = append(cliFlags, opt)
-                }</span> else<span class="cov8" title="55"> if singleLetterFlag.MatchString(key) </span><span class="cov4" title="6">{
+                }</span> else<span class="cov8" title="56"> if singleLetterFlag.MatchString(key) </span><span class="cov4" title="6">{
                         // Short flag: "-v" → pass as-is
                         cliFlags = append(cliFlags, opt)
-                }</span> else<span class="cov8" title="49"> {
+                }</span> else<span class="cov8" title="50"> {
                         // Contains "_" or has no leading dash → config file opt
                         configOpts = append(configOpts, opt)
                 }</span>
         }
-        <span class="cov6" title="16">return</span>
+        <span class="cov6" title="17">return</span>
 }
 
 func NewRcloneMounter(params RcloneMounterParams) Mounter <span class="cov5" title="12">{
@@ -3199,7 +3380,7 @@ func NewRcloneMounter(params RcloneMounterParams) Mounter <span class="cov5" tit
         return mounter</span>
 }
 
-func updateMountOptions(dafaultMountOptions []string, secretMap map[string]string) []string <span class="cov6" title="19">{
+func updateMountOptions(dafaultMountOptions []string, secretMap map[string]string) []string <span class="cov6" title="20">{
         // mountOptsMap stores options keyed by the left-hand side of "key=value".
         // Bare flags (no "=") are stored with an empty-string value so they are
         // preserved and de-duplicated correctly.
@@ -3222,26 +3403,34 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
                 }</span>
         }
 
-        <span class="cov6" title="19">stringData, ok := secretMap["mountOptions"]
+        <span class="cov6" title="20">stringData, ok := secretMap["mountOptions"]
 
         if !ok </span><span class="cov5" title="10">{
                 klog.Infof("No new mountOptions found. Using default mountOptions: %v", dafaultMountOptions)
                 return dafaultMountOptions
         }</span>
 
-        <span class="cov5" title="9">lines := strings.Split(stringData, "\n")
+        <span class="cov5" title="10">lines := strings.Split(stringData, "\n")
 
         // Merge secret mountOptions into the map, overriding defaults where keys collide.
         // Use SplitN(..., 2) so values containing "=" are preserved,
         // and bare flags (e.g. "-v", "--no-modtime") are accepted without "=".
-        for _, line := range lines </span><span class="cov8" title="59">{
+        for _, line := range lines </span><span class="cov9" title="76">{
                 line = strings.TrimSpace(line)
                 if line == "" </span><span class="cov5" title="10">{
                         continue</span>
                 }
-                <span class="cov8" title="49">parts := strings.SplitN(line, "=", 2)
+                <span class="cov8" title="66">parts := strings.SplitN(line, "=", 2)
                 key := strings.TrimSpace(parts[0])
-                if len(parts) == 2 </span><span class="cov8" title="44">{
+                normalizedKey := strings.ToLower(key)
+
+                // Drop forbidden config keys (e.g. type=local)
+                if _, forbidden := rcloneForbiddenConfigKeys[normalizedKey]; forbidden </span><span class="cov6" title="15">{
+                        klog.Warningf("Dropping forbidden mountOptions key: %s", key)
+                        continue</span>
+                }
+
+                <span class="cov8" title="51">if len(parts) == 2 </span><span class="cov8" title="46">{
                         mountOptsMap[key] = strings.TrimSpace(parts[1])
                 }</span> else<span class="cov4" title="5"> {
                         // bare flag — store with empty value
@@ -3250,16 +3439,16 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
         }
 
         // Reconstruct the slice from the merged map.
-        <span class="cov5" title="9">updatedOptions := make([]string, 0, len(mountOptsMap))
-        for k, v := range mountOptsMap </span><span class="cov8" title="53">{
+        <span class="cov5" title="10">updatedOptions := make([]string, 0, len(mountOptsMap))
+        for k, v := range mountOptsMap </span><span class="cov8" title="55">{
                 if v == "" </span><span class="cov4" title="5">{
                         updatedOptions = append(updatedOptions, k)
-                }</span> else<span class="cov8" title="48"> {
+                }</span> else<span class="cov8" title="50"> {
                         updatedOptions = append(updatedOptions, fmt.Sprintf("%s=%s", k, v))
                 }</span>
         }
 
-        <span class="cov5" title="9">klog.Infof("Updated rclone Options: %v", updatedOptions)
+        <span class="cov5" title="10">klog.Infof("Updated rclone Options: %v", updatedOptions)
 
         return updatedOptions</span>
 }
@@ -3267,7 +3456,6 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 func (rclone *RcloneMounter) Mount(source string, target string) error <span class="cov4" title="6">{
         klog.Info("-RcloneMounter Mount-")
         klog.Infof("Mount args:\n\tsource: &lt;%s&gt;\n\ttarget: &lt;%s&gt;", source, target)
-
         var bucketName string
         var err error
 
@@ -3406,7 +3594,7 @@ func createConfig(configPathWithVolID string, rclone *RcloneMounter, extraConfig
                 configParams = append(configParams, "location_constraint = "+rclone.LocConstraint)
         }</span>
 
-        // Append config-file lines classified from MountOptions (keys with "_" or no dash prefix)
+        // Append config-file lines classified from MountOptions (keys with "_" or no dash prefix).
         <span class="cov4" title="8">configParams = append(configParams, extraConfigLines...)
 
         if err := MakeDir(configPathWithVolID, 0755); // #nosec G301: used for rclone
@@ -4616,6 +4804,68 @@ func (s *COSSession) UpdateQuotaLimit(quota int64, apiKey, bucketName, cosEndpoi
         }</span>
 
         <span class="cov4" title="2">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file15" style="display: none">// Package validation holds input validators shared by the CSI driver and the
+// cos-csi-mounter server. It must stay free of heavy dependencies (e.g. k8s)
+// because the mounter server is a lightweight host-side binary.
+package validation
+
+import (
+        "fmt"
+        "regexp"
+        "strings"
+)
+
+// s3BucketNameRegex defines the valid pattern for S3/COS bucket names:
+// - 3 to 63 characters long
+// - Lowercase letters, numbers, hyphens, and periods (case-insensitive for compatibility)
+// - Must start and end with a letter or number
+var s3BucketNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{1,61}[a-zA-Z0-9]$`)
+
+// ipv4Regex matches IPv4 address format (S3 buckets must not be formatted as an IP address)
+var ipv4Regex = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$`)
+
+// ValidateBucketName validates an S3/COS bucket name according to object storage naming rules.
+// Rejects path separators (/ and \), directory traversals (..), and invalid length or characters.
+func ValidateBucketName(bucketName string) error <span class="cov9" title="22">{
+        bucketName = strings.TrimSpace(bucketName)
+        if bucketName == "" </span><span class="cov1" title="1">{
+                return fmt.Errorf("bucket name cannot be empty")
+        }</span>
+        <span class="cov9" title="21">if len(bucketName) &lt; 3 || len(bucketName) &gt; 63 </span><span class="cov2" title="2">{
+                return fmt.Errorf("bucket name %q length must be between 3 and 63 characters, got %d", bucketName, len(bucketName))
+        }</span>
+        <span class="cov9" title="19">if !s3BucketNameRegex.MatchString(bucketName) </span><span class="cov6" title="8">{
+                return fmt.Errorf("bucket name %q is invalid: must start and end with an alphanumeric character and contain only alphanumeric characters, periods, and hyphens", bucketName)
+        }</span>
+        <span class="cov7" title="11">if strings.Contains(bucketName, "..") </span><span class="cov1" title="1">{
+                return fmt.Errorf("bucket name %q cannot contain consecutive periods (..)", bucketName)
+        }</span>
+        <span class="cov7" title="10">if strings.Contains(bucketName, ".-") || strings.Contains(bucketName, "-.") </span><span class="cov2" title="2">{
+                return fmt.Errorf("bucket name %q cannot contain adjacent period and hyphen", bucketName)
+        }</span>
+        <span class="cov6" title="8">if ipv4Regex.MatchString(bucketName) </span><span class="cov1" title="1">{
+                return fmt.Errorf("bucket name %q must not be formatted as an IP address", bucketName)
+        }</span>
+        <span class="cov6" title="7">return nil</span>
+}
+
+// ValidateObjectPath validates that an object subpath within a bucket does not attempt directory traversal.
+func ValidateObjectPath(objectPath string) error <span class="cov8" title="15">{
+        if objectPath == "" </span><span class="cov1" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="14">if strings.ContainsRune(objectPath, 0) </span><span class="cov1" title="1">{
+                return fmt.Errorf("object path contains null character")
+        }</span>
+        <span class="cov8" title="13">for _, seg := range strings.Split(objectPath, "/") </span><span class="cov10" title="26">{
+                if seg == ".." </span><span class="cov5" title="5">{
+                        return fmt.Errorf("object path %q contains invalid directory traversal (..)", objectPath)
+                }</span>
+        }
+        <span class="cov6" title="8">return nil</span>
 }
 </pre>
 		
