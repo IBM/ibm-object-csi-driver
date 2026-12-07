@@ -24,7 +24,6 @@ import (
 
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
 	"github.com/IBM/ibm-object-csi-driver/pkg/mounter/utils"
-	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"k8s.io/klog/v2"
 )
 
@@ -309,13 +308,6 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 		}
 		parts := strings.SplitN(line, "=", 2)
 		key := strings.TrimSpace(parts[0])
-		normalizedKey := strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(key, "--"), "-"))
-
-		// Drop forbidden config keys (e.g. type=local)
-		if _, forbidden := rcloneForbiddenConfigKeys[normalizedKey]; forbidden {
-			klog.Warningf("Dropping forbidden mountOptions key: %s", key)
-			continue
-		}
 
 		if len(parts) == 2 {
 			mountOptsMap[key] = strings.TrimSpace(parts[1])
@@ -343,16 +335,6 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 func (rclone *RcloneMounter) Mount(source string, target string) error {
 	klog.Info("-RcloneMounter Mount-")
 	klog.Infof("Mount args:\n\tsource: <%s>\n\ttarget: <%s>", source, target)
-
-	if err := validation.ValidateBucketName(rclone.BucketName); err != nil {
-		klog.Errorf("RcloneMounter Mount: invalid bucket name %q: %v", rclone.BucketName, err)
-		return err
-	}
-	if err := validation.ValidateObjectPath(rclone.ObjectPath); err != nil {
-		klog.Errorf("RcloneMounter Mount: invalid object path %q: %v", rclone.ObjectPath, err)
-		return err
-	}
-
 	var bucketName string
 	var err error
 

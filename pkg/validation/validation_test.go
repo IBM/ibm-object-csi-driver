@@ -12,7 +12,7 @@ func TestValidateBucketName(t *testing.T) {
 		"bucket-123",
 		"my.bucket.name",
 		"123-bucket",
-		"balraj-cos",
+		"test-cos",
 		"testBucket",
 		"a-b-c-1-2-3",
 	}
