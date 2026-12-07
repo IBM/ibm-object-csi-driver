@@ -5,7 +5,6 @@ package validation
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 )
@@ -49,17 +48,13 @@ func ValidateObjectPath(objectPath string) error {
 	if objectPath == "" {
 		return nil
 	}
+	if strings.ContainsRune(objectPath, 0) {
+		return fmt.Errorf("object path contains null character")
+	}
 	for _, seg := range strings.Split(objectPath, "/") {
 		if seg == ".." {
 			return fmt.Errorf("object path %q contains invalid directory traversal (..)", objectPath)
 		}
-	}
-	cleaned := path.Clean("/" + objectPath)
-	if cleaned == "/.." || strings.HasPrefix(cleaned, "/../") {
-		return fmt.Errorf("object path %q resolves outside bucket boundary", objectPath)
-	}
-	if strings.ContainsRune(objectPath, 0) {
-		return fmt.Errorf("object path contains null character")
 	}
 	return nil
 }
