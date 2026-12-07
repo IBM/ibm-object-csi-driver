@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
+	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
@@ -188,6 +189,48 @@ func pathValidator(targetPath string) error {
 		}
 	}
 	return fmt.Errorf("bad value for target path \"%v\"", targetPath)
+}
+
+func validateBucketTarget(mounter, bucket string) error {
+	bucket = strings.TrimSpace(bucket)
+	if bucket == "" {
+		return fmt.Errorf("missing bucket in request")
+	}
+
+	switch mounter {
+	case constants.RClone:
+		if !strings.HasPrefix(bucket, "ibmcos:") {
+			return fmt.Errorf("invalid rclone remote prefix in bucket %q: expected 'ibmcos:<bucket>'", bucket)
+		}
+		raw := strings.TrimPrefix(bucket, "ibmcos:")
+		parts := strings.SplitN(raw, "/", 2)
+		bucketName := parts[0]
+		if err := validation.ValidateBucketName(bucketName); err != nil {
+			return fmt.Errorf("invalid rclone bucket: %w", err)
+		}
+		if len(parts) == 2 && parts[1] != "" {
+			if err := validation.ValidateObjectPath(parts[1]); err != nil {
+				return fmt.Errorf("invalid rclone object path: %w", err)
+			}
+		}
+		return nil
+
+	case constants.S3FS:
+		parts := strings.SplitN(bucket, ":", 2)
+		bucketName := parts[0]
+		if err := validation.ValidateBucketName(bucketName); err != nil {
+			return fmt.Errorf("invalid s3fs bucket: %w", err)
+		}
+		if len(parts) == 2 && parts[1] != "" {
+			if err := validation.ValidateObjectPath(parts[1]); err != nil {
+				return fmt.Errorf("invalid s3fs object path: %w", err)
+			}
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("unknown mounter: %s", mounter)
+	}
 }
 
 // --- Parser for Mounter Arguments ---

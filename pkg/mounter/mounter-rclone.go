@@ -104,6 +104,24 @@ var rcloneServerKnownFlags = map[string]struct{}{
 	"write-back-cache":          {},
 }
 
+// rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
+// being specified in secret mountOptions (e.g., to prevent backend hijacking or credential tampering).
+var rcloneForbiddenConfigKeys = map[string]struct{}{
+	"type":                     {},
+	"provider":                 {},
+	"endpoint":                 {},
+	"access_key_id":            {},
+	"secret_access_key":        {},
+	"ibm_api_key":              {},
+	"ibm_resource_instance_id": {},
+	"ibm_iam_endpoint":         {},
+	"location_constraint":      {},
+	"env_auth":                 {},
+	"v2_auth":                  {},
+	"auth_type":                {},
+	"client":                   {},
+}
+
 type RcloneMounterParams struct {
 	SecretMap    map[string]string
 	MountOptions []string
@@ -285,6 +303,14 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 		}
 		parts := strings.SplitN(line, "=", 2)
 		key := strings.TrimSpace(parts[0])
+		normalizedKey := strings.ToLower(key)
+
+		// Drop forbidden config keys (e.g. type=local)
+		if _, forbidden := rcloneForbiddenConfigKeys[normalizedKey]; forbidden {
+			klog.Warningf("Dropping forbidden mountOptions key: %s", key)
+			continue
+		}
+
 		if len(parts) == 2 {
 			mountOptsMap[key] = strings.TrimSpace(parts[1])
 		} else {
@@ -311,7 +337,6 @@ func updateMountOptions(dafaultMountOptions []string, secretMap map[string]strin
 func (rclone *RcloneMounter) Mount(source string, target string) error {
 	klog.Info("-RcloneMounter Mount-")
 	klog.Infof("Mount args:\n\tsource: <%s>\n\ttarget: <%s>", source, target)
-
 	var bucketName string
 	var err error
 
@@ -450,7 +475,7 @@ func createConfig(configPathWithVolID string, rclone *RcloneMounter, extraConfig
 		configParams = append(configParams, "location_constraint = "+rclone.LocConstraint)
 	}
 
-	// Append config-file lines classified from MountOptions (keys with "_" or no dash prefix)
+	// Append config-file lines classified from MountOptions (keys with "_" or no dash prefix).
 	configParams = append(configParams, extraConfigLines...)
 
 	if err := MakeDir(configPathWithVolID, 0755); // #nosec G301: used for rclone
