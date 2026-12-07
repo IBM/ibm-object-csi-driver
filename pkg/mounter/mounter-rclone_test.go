@@ -657,6 +657,12 @@ func TestRcloneMount_WorkerNode_InjectedBucketName_CannotOverridePath(t *testing
 
 	createConfigWrap = func(_ string, _ *RcloneMounter, _ []string) error { return nil }
 
+	var capturedPayload string
+	mounterRequest = func(payload, _ string) error {
+		capturedPayload = payload
+		return nil
+	}
+
 	attackBucketName := `ibmcos:b","path":"/var/lib/kubelet/pods/victim/volumes/kubernetes.io~csi/pvc-victim/mount","z":"`
 	legitimateTarget := "/var/lib/kubelet/pods/legit/volumes/x"
 
@@ -669,8 +675,18 @@ func TestRcloneMount_WorkerNode_InjectedBucketName_CannotOverridePath(t *testing
 	}
 
 	err := rclone.Mount("source", legitimateTarget)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "length must be between 3 and 63 characters")
+	assert.NoError(t, err)
+
+	var parsed map[string]interface{}
+	assert.NoError(t, json.Unmarshal([]byte(capturedPayload), &parsed),
+		"payload must remain valid JSON: %s", capturedPayload)
+
+	// "path" must keep the legitimate target, not the injected victim path.
+	assert.Equal(t, legitimateTarget, parsed["path"])
+	// The attack string stays a single escaped string value under "bucket".
+	assert.Contains(t, parsed["bucket"], attackBucketName)
+	_, hasZ := parsed["z"]
+	assert.False(t, hasZ, "injected key must not appear at top level")
 }
 
 func TestRcloneUnmount_WorkerNode_PayloadIsValidJSON(t *testing.T) {
@@ -977,11 +993,10 @@ func TestClassifyRcloneParams_EmptyAndWhitespace(t *testing.T) {
 	assert.Nil(t, cliFlags)
 }
 
-// TestClassifyRcloneParams_ForbiddenConfigKeysDropped verifies that config keys
-// that could hijack the backend or tamper with credentials are dropped (case-insensitive),
-// while allowed config keys and CLI flags are preserved. This is the only place
-// forbidden keys are filtered before createConfig writes rclone.conf.
-func TestClassifyRcloneParams_ForbiddenConfigKeysDropped(t *testing.T) {
+// TestUpdateMountOptions_ForbiddenConfigKeysDropped verifies that config keys
+// that could hijack the backend or tamper with credentials are dropped (case-insensitive)
+// from secret mountOptions, while allowed config keys and CLI flags are preserved.
+func TestUpdateMountOptions_ForbiddenConfigKeysDropped(t *testing.T) {
 	options := []string{
 		"type=local",
 		"provider=AWS",
@@ -1001,8 +1016,13 @@ func TestClassifyRcloneParams_ForbiddenConfigKeysDropped(t *testing.T) {
 		"upload_concurrency=16",
 		"--transfers=8",
 	}
-	configOpts, cliFlags := classifyRcloneParams(options)
+	secret := map[string]string{
+		"mountOptions": strings.Join(options, "\n"),
+	}
+	result := updateMountOptions(nil, secret)
+	assert.ElementsMatch(t, []string{"upload_concurrency=16", "--transfers=8"}, result)
 
+	configOpts, cliFlags := classifyRcloneParams(result)
 	assert.Equal(t, []string{"upload_concurrency=16"}, configOpts)
 	assert.Equal(t, []string{"--transfers=8"}, cliFlags)
 }
