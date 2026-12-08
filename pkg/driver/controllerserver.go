@@ -408,7 +408,15 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 		secretMap = secretMapCustom
 	}
 
-	creds, err := getObjectStorageCredentialsFromSecret(secretMap, cs.iamEndpoint)
+	var iamEndpoint string
+	if val, check := secretMap["iamEndpoint"]; check {
+		iamEndpoint = val
+	}
+	if iamEndpoint == "" {
+		iamEndpoint = cs.iamEndpoint
+	}
+
+	creds, err := getObjectStorageCredentialsFromSecret(secretMap, iamEndpoint)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
@@ -521,7 +529,7 @@ func (cs *controllerServer) ControllerModifyVolume(_ context.Context, req *csi.C
 	return nil, status.Error(codes.Unimplemented, "ControllerModifyVolume")
 }
 
-func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEP string) (*s3client.ObjectStorageCredentials, error) {
+func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEndpoint string) (*s3client.ObjectStorageCredentials, error) {
 	klog.Infof("- getObjectStorageCredentialsFromSecret-")
 	var (
 		accessKey         string
@@ -529,15 +537,7 @@ func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEP st
 		apiKey            string
 		serviceInstanceID string
 		authType          string
-		iamEndpoint       string
 	)
-
-	if val, check := secretMap["iamEndpoint"]; check {
-		iamEndpoint = val
-	}
-	if iamEndpoint == "" {
-		iamEndpoint = iamEP
-	}
 
 	if val, check := secretMap[constants.ApiKey]; check {
 		apiKey = val
