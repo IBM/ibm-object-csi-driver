@@ -180,13 +180,12 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	if bucketName == "" {
 		bucketName = secrets["bucketName"]
 	}
-	if bucketName == "" {
 
 	// Validate user-provided bucketName or fetch and validate temp bucket from PV.
-	if secretMap["bucketName"] != "" {
-		if err := validation.ValidateBucketName(secretMap["bucketName"]); err != nil {
-			klog.Errorf("Invalid bucketName in secret: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q in secret: %v", secretMap["bucketName"], err))
+	if bucketName != "" {
+		if err := validation.ValidateBucketName(bucketName); err != nil {
+			klog.Errorf("Invalid bucketName: %v", err)
+			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
 		}
 	} else {
 		tempBucketName, err := ns.Stats.GetBucketNameFromPV(volumeID)
@@ -214,6 +213,10 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 		objectPath = secrets["objectPath"]
 	}
 	if objectPath != "" {
+		if err := validation.ValidateObjectPath(objectPath); err != nil {
+			klog.Errorf("Invalid objectPath: %v", err)
+			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath: %v", err))
+		}
 		volumeParams["objectPath"] = objectPath
 	}
 
@@ -231,13 +234,6 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	}
 	if mounterType != "" {
 		volumeParams["mounter"] = mounterType
-	}
-
-	if objectPath := secretMap["objectPath"]; objectPath != "" {
-		if err := validation.ValidateObjectPath(objectPath); err != nil {
-			klog.Errorf("Invalid objectPath in secret: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
-		}
 	}
 
 	var defaultParamsMap = map[string]string{
