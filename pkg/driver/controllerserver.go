@@ -367,10 +367,12 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 	endPoint := secretMap["cosEndpoint"]
 	locationConstraint := secretMap["locationConstraint"]
 
+	var pv *v1.PersistentVolume
 	if len(secretMap) == 0 {
 		klog.Info("Did not find the secret that matches pvc name. Fetching custom secret from PVC annotations")
 
-		pv, err := cs.Stats.GetPV(volumeID)
+		var err error
+		pv, err = cs.Stats.GetPV(volumeID)
 		if err != nil {
 			return nil, err
 		}
@@ -401,16 +403,18 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 
 		secretMapCustom := parseCustomSecret(secret)
 		klog.Info("custom secret parameters parsed successfully, length of custom secret: ", len(secretMapCustom))
-		// iamEndpoint stored in the PV at creation time takes precedence, same as cosEndpoint and locationConstraint
-		if pvIAMEndpoint := pv.Spec.CSI.VolumeAttributes["iamEndpoint"]; pvIAMEndpoint != "" {
-			secretMapCustom["iamEndpoint"] = pvIAMEndpoint
-		}
 		secretMap = secretMapCustom
 	}
 
+	// iamEndpoint priority: 1. PV volumeAttributes, 2. secret, 3. driver env (cs.iamEndpoint)
 	var iamEndpoint string
-	if val, check := secretMap["iamEndpoint"]; check {
-		iamEndpoint = val
+	if pv != nil && pv.Spec.CSI != nil && pv.Spec.CSI.VolumeAttributes != nil {
+		iamEndpoint = pv.Spec.CSI.VolumeAttributes["iamEndpoint"]
+	}
+	if iamEndpoint == "" {
+		if val, check := secretMap["iamEndpoint"]; check {
+			iamEndpoint = val
+		}
 	}
 	if iamEndpoint == "" {
 		iamEndpoint = cs.iamEndpoint

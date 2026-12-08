@@ -875,19 +875,53 @@ func TestCreateVolumeIAMEndpointResolution(t *testing.T) {
 	}
 }
 
-func TestDeleteVolumeIAMEndpointFromPV(t *testing.T) {
-	secretData := map[string][]byte{
-		constants.AccessKey: []byte("testAccessKey"),
-		constants.SecretKey: []byte("testSecretKey"),
-		"iamEndpoint":       []byte("https://secret-iam"),
-	}
+func TestDeleteVolumeIAMEndpointResolution(t *testing.T) {
 	testCases := []struct {
 		testCaseName string
 		pvIAM        string
+		secretIAM    string
+		directSecret map[string]string
 		expectedIAM  string
 	}{
-		{"PV iamEndpoint wins over secret", "https://pv-iam", "https://pv-iam"},
-		{"secret iamEndpoint used when PV has none", "", "https://secret-iam"},
+		{
+			testCaseName: "PV iamEndpoint wins over custom secret",
+			pvIAM:        "https://pv-iam",
+			secretIAM:    "https://secret-iam",
+			expectedIAM:  "https://pv-iam",
+		},
+		{
+			testCaseName: "custom secret iamEndpoint used when PV has none",
+			pvIAM:        "",
+			secretIAM:    "https://secret-iam",
+			expectedIAM:  "https://secret-iam",
+		},
+		{
+			testCaseName: "driver env default used when neither PV nor custom secret has iamEndpoint",
+			pvIAM:        "",
+			secretIAM:    "",
+			expectedIAM:  constants.PublicIAMEndpoint,
+		},
+		{
+			testCaseName: "direct secret iamEndpoint used when provided in request",
+			directSecret: map[string]string{
+				constants.AccessKey:  "testAccessKey",
+				constants.SecretKey:  "testSecretKey",
+				"cosEndpoint":        "pv-cos",
+				"locationConstraint": "pv-loc",
+				"iamEndpoint":        "https://direct-secret-iam",
+			},
+			expectedIAM: "https://direct-secret-iam",
+		},
+		{
+			testCaseName: "driver env default used when direct secret has no iamEndpoint",
+			directSecret: map[string]string{
+				constants.AccessKey:  "testAccessKey",
+				constants.SecretKey:  "testSecretKey",
+				"cosEndpoint":        "pv-cos",
+				"locationConstraint": "pv-loc",
+			},
+			expectedIAM: constants.PublicIAMEndpoint,
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.testCaseName, func(t *testing.T) {
@@ -906,11 +940,21 @@ func TestDeleteVolumeIAMEndpointFromPV(t *testing.T) {
 							}},
 						}}, nil
 					},
-					GetSecretFn:      func(string, string) (*v1.Secret, error) { return &v1.Secret{Data: secretData}, nil },
+					GetSecretFn: func(string, string) (*v1.Secret, error) {
+						data := map[string][]byte{
+							constants.AccessKey: []byte("testAccessKey"),
+							constants.SecretKey: []byte("testSecretKey"),
+						}
+						if tc.secretIAM != "" {
+							data["iamEndpoint"] = []byte(tc.secretIAM)
+						}
+						return &v1.Secret{Data: data}, nil
+					},
 					BucketToDeleteFn: func(string) (string, error) { return bucketName, nil },
 				}),
 			}
-			_, err := cs.DeleteVolume(ctx, &csi.DeleteVolumeRequest{VolumeId: testVolumeID})
+			req := &csi.DeleteVolumeRequest{VolumeId: testVolumeID, Secrets: tc.directSecret}
+			_, err := cs.DeleteVolume(ctx, req)
 			assert.NoError(t, err)
 			assert.Equal(t, tc.expectedIAM, factory.creds.IAMEndpoint)
 		})
