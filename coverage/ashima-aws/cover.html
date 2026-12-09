@@ -79,7 +79,7 @@
 				
 				<option value="file11">github.com/IBM/ibm-object-csi-driver/pkg/driver/server.go (69.5%)</option>
 				
-				<option value="file12">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-mount-s3.go (95.6%)</option>
+				<option value="file12">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-mount-s3.go (95.7%)</option>
 				
 				<option value="file13">github.com/IBM/ibm-object-csi-driver/pkg/mounter/mounter-rclone.go (94.5%)</option>
 				
@@ -3405,13 +3405,10 @@ func (s3 *MountS3Mounter) Mount(source string, target string) error <span class=
                 return err
         }</span>
 
+        // mount-s3 takes a bare bucket name; objectPath is passed as --prefix
         <span class="cov4" title="5">bucketName := s3.BucketName
-        if s3.ObjectPath != "" </span><span class="cov1" title="1">{
-                trimmedPath := strings.TrimPrefix(s3.ObjectPath, "/")
-                bucketName = fmt.Sprintf("%s/%s", s3.BucketName, trimmedPath)
-        }</span>
 
-        <span class="cov4" title="5">args, envVars, wnOp := s3.formulateMountOptions(bucketName, target, configPathWithVolID)
+        args, envVars, wnOp := s3.formulateMountOptions(bucketName, target, configPathWithVolID)
 
         if mountWorker </span><span class="cov2" title="2">{
                 klog.Info("Mount on Worker started...")
@@ -3540,7 +3537,7 @@ func writeConfigFile(filePath string, lines []string) error <span class="cov6" t
         <span class="cov5" title="12">return w.Flush()</span>
 }
 
-func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVolID string) (nodeServerOp []string, envVars []string, workerNodeOp map[string]string) <span class="cov6" title="13">{
+func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVolID string) (nodeServerOp []string, envVars []string, workerNodeOp map[string]string) <span class="cov6" title="16">{
         nodeServerOp = []string{bucket, target, "--allow-other"}
 
         credFilePath := path.Join(configPathWithVolID, s3MountCredentialsFile)
@@ -3560,20 +3557,20 @@ func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVo
                 nodeServerOp = append(nodeServerOp, "--endpoint-url="+s3.EndPoint)
                 workerNodeOp["endpoint-url"] = s3.EndPoint
         }</span>
-        <span class="cov6" title="13">if s3.LocConstraint != "" </span><span class="cov3" title="4">{
+        <span class="cov6" title="16">if s3.LocConstraint != "" </span><span class="cov3" title="4">{
                 nodeServerOp = append(nodeServerOp, "--region="+s3.LocConstraint)
                 workerNodeOp["region"] = s3.LocConstraint
         }</span>
-        <span class="cov6" title="13">if s3.UID != "" </span><span class="cov2" title="2">{
+        <span class="cov6" title="16">if s3.UID != "" </span><span class="cov2" title="2">{
                 nodeServerOp = append(nodeServerOp, "--uid="+s3.UID)
                 workerNodeOp["uid"] = s3.UID
         }</span>
-        <span class="cov6" title="13">if s3.GID != "" </span><span class="cov2" title="2">{
+        <span class="cov6" title="16">if s3.GID != "" </span><span class="cov2" title="2">{
                 nodeServerOp = append(nodeServerOp, "--gid="+s3.GID)
                 workerNodeOp["gid"] = s3.GID
         }</span>
 
-        <span class="cov6" title="13">switch s3.LogLevel </span>{
+        <span class="cov6" title="16">switch s3.LogLevel </span>{
         case "debug":<span class="cov2" title="2">
                 nodeServerOp = append(nodeServerOp, "--debug")
                 workerNodeOp["log-level"] = "debug"</span>
@@ -3583,14 +3580,14 @@ func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVo
         case "no-log":<span class="cov1" title="1">
                 nodeServerOp = append(nodeServerOp, "--no-log")
                 workerNodeOp["log-level"] = "no-log"</span>
-        default:<span class="cov5" title="9">
+        default:<span class="cov5" title="12">
                 if s3.LogLevel != "" </span><span class="cov1" title="1">{
                         klog.Warningf("MountS3Mounter: unsupported log-level %q. "+
                                 "Supported: 'debug', 'debug-crt', 'no-log'. Ignoring.", s3.LogLevel)
                 }</span>
         }
 
-        <span class="cov6" title="13">nodeServerOp = append(nodeServerOp, "--log-directory="+s3MountLogDirectory)
+        <span class="cov6" title="16">nodeServerOp = append(nodeServerOp, "--log-directory="+s3MountLogDirectory)
         workerNodeOp["log-directory"] = s3MountLogDirectory
 
         if s3.CacheDir != "" </span><span class="cov1" title="1">{
@@ -3598,14 +3595,14 @@ func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVo
                 workerNodeOp["cache"] = s3.CacheDir
         }</span>
 
-        <span class="cov6" title="13">nodeServerOp = append(nodeServerOp, "--force-path-style")
+        <span class="cov6" title="16">nodeServerOp = append(nodeServerOp, "--force-path-style")
         workerNodeOp["force-path-style"] = "true"
 
         // read-only suppresses allow-delete and allow-overwrite.
         if s3.ReadOnly </span><span class="cov3" title="4">{
                 nodeServerOp = append(nodeServerOp, "--read-only")
                 workerNodeOp["read-only"] = "true"
-        }</span> else<span class="cov5" title="9"> {
+        }</span> else<span class="cov5" title="12"> {
                 nodeServerOp = append(nodeServerOp, "--allow-delete", "--allow-overwrite")
                 workerNodeOp["allow-delete"] = "true"
                 workerNodeOp["allow-overwrite"] = "true"
@@ -3613,12 +3610,22 @@ func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVo
 
         // Passthrough flags have no typed field on the server, so the worker receives
         // them as a comma-separated "add-mount-param" string.
-        <span class="cov6" title="13">nodeServerOp = append(nodeServerOp, s3.MountOptions...)
-        if len(s3.MountOptions) &gt; 0 </span><span class="cov4" title="6">{
-                workerNodeOp["add-mount-param"] = strings.Join(s3.MountOptions, ",")
+        <span class="cov6" title="16">extraArgs := s3.MountOptions
+        if s3.ObjectPath != "" </span><span class="cov4" title="5">{
+                // mount-s3 requires the prefix to end with "/".
+                prefix := strings.TrimPrefix(s3.ObjectPath, "/")
+                if !strings.HasSuffix(prefix, "/") </span><span class="cov3" title="3">{
+                        prefix += "/"
+                }</span>
+                <span class="cov4" title="5">extraArgs = append([]string{"--prefix=" + prefix}, extraArgs...)</span>
+        }
+
+        <span class="cov6" title="16">nodeServerOp = append(nodeServerOp, extraArgs...)
+        if len(extraArgs) &gt; 0 </span><span class="cov5" title="9">{
+                workerNodeOp["add-mount-param"] = strings.Join(extraArgs, ",")
         }</span>
 
-        <span class="cov6" title="13">klog.Infof("MountS3 nodeServerOp: %v", nodeServerOp)
+        <span class="cov6" title="16">klog.Infof("MountS3 nodeServerOp: %v", nodeServerOp)
         klog.Infof("MountS3 workerNodeOp: %+v", workerNodeOp)
 
         return nodeServerOp, envVars, workerNodeOp</span>
