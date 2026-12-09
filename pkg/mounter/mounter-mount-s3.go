@@ -76,6 +76,9 @@ type s3MounterArgs struct {
 	// ForcePathStyle is always true for IBM COS compatibility.
 	ForcePathStyle string `json:"force-path-style,omitempty"`
 
+	// Prefix is the folder inside the bucket to mount (from objectPath), ending in '/'.
+	Prefix string `json:"prefix,omitempty"`
+
 	// Passthrough flags — user-supplied flags not handled by structured fields.
 	// Secret flags override SC flags when the same key appears in both.
 	Args []string `json:"args,omitempty"`
@@ -342,11 +345,8 @@ func (s3 *MountpointS3Mounter) Mount(source string, target string) error {
 		return err
 	}
 
+	// mount-s3 takes only the bucket name here; objectPath is passed via --prefix.
 	bucketName := s3.BucketName
-	if s3.ObjectPath != "" {
-		trimmedPath := strings.TrimPrefix(s3.ObjectPath, "/")
-		bucketName = fmt.Sprintf("%s/%s", s3.BucketName, trimmedPath)
-	}
 
 	args, envVars, wnOp := s3.formulateMountOptions(bucketName, target, configPathWithVolID)
 
@@ -526,6 +526,12 @@ func (s3 *MountpointS3Mounter) formulateMountOptions(bucket, target, configPathW
 	// force-path-style is hardcoded — required for IBM COS compatibility.
 	nodeServerOp = append(nodeServerOp, "--force-path-style")
 	workerNodeOp.ForcePathStyle = "true"
+
+	// objectPath maps to --prefix, which must end in '/'.
+	if p := strings.Trim(s3.ObjectPath, "/"); p != "" {
+		nodeServerOp = append(nodeServerOp, "--prefix="+p+"/")
+		workerNodeOp.Prefix = p + "/"
+	}
 
 	// allow-delete and allow-overwrite are hardcoded defaults, suppressed when read-only.
 	if s3.AllowDelete {

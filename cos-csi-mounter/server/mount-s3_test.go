@@ -342,3 +342,29 @@ func TestParseMounterArgs_AmazonS3_InvalidTargetPath(t *testing.T) {
 	assert.Nil(t, args)
 	assert.Contains(t, err.Error(), "s3Mounter args validation failed")
 }
+
+func TestS3MounterPopulateArgsSlice_Prefix(t *testing.T) {
+	args := s3MounterArgs{
+		AwsCredentialsFile: testCredFile,
+		AwsConfigFile:      testCfgFile,
+		Prefix:             "dir/sub/",
+	}
+
+	result, err := args.PopulateArgsSlice(testBucket, testTargetPath)
+	assert.NoError(t, err)
+	assert.Equal(t, testBucket, result[0])
+	assert.Contains(t, result, "--prefix=dir/sub/")
+}
+
+func TestS3MounterPopulateArgsSlice_NoPrefix(t *testing.T) {
+	args := s3MounterArgs{
+		AwsCredentialsFile: testCredFile,
+		AwsConfigFile:      testCfgFile,
+	}
+
+	result, err := args.PopulateArgsSlice(testBucket, testTargetPath)
+	assert.NoError(t, err)
+	for _, a := range result {
+		assert.NotContains(t, a, "--prefix")
+	}
+}

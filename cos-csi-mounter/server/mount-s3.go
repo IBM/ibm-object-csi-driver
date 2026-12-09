@@ -46,6 +46,9 @@ type s3MounterArgs struct {
 	// ForcePathStyle is always true for IBM COS compatibility.
 	ForcePathStyle string `json:"force-path-style,omitempty"`
 
+	// Prefix is the folder inside the bucket to mount, ending in '/'.
+	Prefix string `json:"prefix,omitempty"`
+
 	// Passthrough flags — user-supplied flags not handled by structured fields.
 	// Secret flags override SC flags when the same key appears in both.
 	// These are already deduplicated by the node server before being sent here.
@@ -128,6 +131,9 @@ func (args s3MounterArgs) PopulateArgsSlice(bucket, targetPath string) ([]string
 	}
 	if args.ForcePathStyle == "true" {
 		result = append(result, "--force-path-style")
+	}
+	if args.Prefix != "" {
+		result = append(result, "--prefix="+args.Prefix)
 	}
 
 	// Passthrough flags appended last — already deduplicated by node server.

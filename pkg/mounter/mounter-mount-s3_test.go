@@ -864,3 +864,85 @@ func TestMountpointS3Mount_ReadOnlyPriority(t *testing.T) {
 	// Passthrough options unrelated to write-access are preserved.
 	assert.Contains(t, s3Mounter.MountOptions, "--max-threads=32")
 }
+
+func TestMountpointS3Mount_ObjectPath_NodeServerArgs(t *testing.T) {
+	origWorker, origMakeDir, origOpenFile := mountWorker, MakeDir, OpenFile
+	defer func() { mountWorker, MakeDir, OpenFile = origWorker, origMakeDir, origOpenFile }()
+
+	mountWorker = false
+	MakeDir = func(string, os.FileMode) error { return nil }
+	OpenFile = func(string, int, os.FileMode) (*os.File, error) { return os.CreateTemp("", "test") }
+
+	tests := []struct {
+		name       string
+		objectPath string
+		wantPrefix string // empty means no --prefix flag expected
+	}{
+		{"empty", "", ""},
+		{"leading slash", "/dir/sub", "--prefix=dir/sub/"},
+		{"no slashes", "dir/sub", "--prefix=dir/sub/"},
+		{"trailing slash", "dir/sub/", "--prefix=dir/sub/"},
+		{"single dir", "/dir", "--prefix=dir/"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotArgs []string
+			s3Mounter := &MountpointS3Mounter{
+				BucketName: "test-bucket",
+				ObjectPath: tc.objectPath,
+				AccessKey:  "ak",
+				SecretKey:  "sk",
+				MounterUtils: mounterUtils.NewFakeMounterUtilsImpl(mounterUtils.FakeMounterUtilsFuncStruct{
+					FuseMountWithEnvFn: func(_, _ string, args, _ []string) error {
+						gotArgs = args
+						return nil
+					},
+				}),
+			}
+
+			assert.NoError(t, s3Mounter.Mount(source, target))
+			if !assert.NotEmpty(t, gotArgs) {
+				return
+			}
+			// Bucket argument must be the bare bucket name, never bucket/path.
+			assert.Equal(t, "test-bucket", gotArgs[0])
+			if tc.wantPrefix == "" {
+				for _, a := range gotArgs {
+					assert.NotContains(t, a, "--prefix")
+				}
+			} else {
+				assert.Contains(t, gotArgs, tc.wantPrefix)
+			}
+		})
+	}
+}
+
+func TestMountpointS3Mount_ObjectPath_WorkerPayload(t *testing.T) {
+	origWorker, origMakeDir, origOpenFile, origReq := mountWorker, MakeDir, OpenFile, mounterRequest
+	defer func() {
+		mountWorker, MakeDir, OpenFile, mounterRequest = origWorker, origMakeDir, origOpenFile, origReq
+	}()
+
+	mountWorker = true
+	MakeDir = func(string, os.FileMode) error { return nil }
+	OpenFile = func(string, int, os.FileMode) (*os.File, error) { return os.CreateTemp("", "test") }
+
+	var gotPayload string
+	mounterRequest = func(payload, _ string) error {
+		gotPayload = payload
+		return nil
+	}
+
+	s3Mounter := &MountpointS3Mounter{
+		BucketName:   "test-bucket",
+		ObjectPath:   "/dir/sub",
+		AccessKey:    "ak",
+		SecretKey:    "sk",
+		MounterUtils: mounterUtils.NewFakeMounterUtilsImpl(mounterUtils.FakeMounterUtilsFuncStruct{}),
+	}
+
+	assert.NoError(t, s3Mounter.Mount(source, target))
+	assert.Contains(t, gotPayload, `"bucket":"test-bucket"`)
+	assert.Contains(t, gotPayload, `"prefix":"dir/sub/"`)
+}
