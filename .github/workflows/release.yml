@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   common-setup:
-    runs-on: ubuntu-latest
+    permissions: write-all
+    runs-on: ubuntu-24.04
     outputs:
       should_release: ${{ steps.check_release.outputs.should_release }}
     
