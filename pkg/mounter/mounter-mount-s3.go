@@ -201,11 +201,8 @@ func (s3 *MountS3Mounter) Mount(source string, target string) error {
 		return err
 	}
 
+	// mount-s3 takes a bare bucket name; objectPath is passed as --prefix
 	bucketName := s3.BucketName
-	if s3.ObjectPath != "" {
-		trimmedPath := strings.TrimPrefix(s3.ObjectPath, "/")
-		bucketName = fmt.Sprintf("%s/%s", s3.BucketName, trimmedPath)
-	}
 
 	args, envVars, wnOp := s3.formulateMountOptions(bucketName, target, configPathWithVolID)
 
@@ -409,9 +406,19 @@ func (s3 *MountS3Mounter) formulateMountOptions(bucket, target, configPathWithVo
 
 	// Passthrough flags have no typed field on the server, so the worker receives
 	// them as a comma-separated "add-mount-param" string.
-	nodeServerOp = append(nodeServerOp, s3.MountOptions...)
-	if len(s3.MountOptions) > 0 {
-		workerNodeOp["add-mount-param"] = strings.Join(s3.MountOptions, ",")
+	extraArgs := s3.MountOptions
+	if s3.ObjectPath != "" {
+		// mount-s3 requires the prefix to end with "/".
+		prefix := strings.TrimPrefix(s3.ObjectPath, "/")
+		if !strings.HasSuffix(prefix, "/") {
+			prefix += "/"
+		}
+		extraArgs = append([]string{"--prefix=" + prefix}, extraArgs...)
+	}
+
+	nodeServerOp = append(nodeServerOp, extraArgs...)
+	if len(extraArgs) > 0 {
+		workerNodeOp["add-mount-param"] = strings.Join(extraArgs, ",")
 	}
 
 	klog.Infof("MountS3 nodeServerOp: %v", nodeServerOp)
