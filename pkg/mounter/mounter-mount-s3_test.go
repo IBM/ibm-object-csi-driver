@@ -332,10 +332,11 @@ func TestFormulateMountOptions_AllOptions(t *testing.T) {
 		MountOptions:  []string{"--dir-mode=0755", "--max-threads=32"},
 	}
 
-	nodeServerOp, envVars, workerNodeOp := s3Mounter.formulateMountOptions("test-bucket/test-path", target, "/config/path")
+	nodeServerOp, envVars, workerNodeOp := s3Mounter.formulateMountOptions("test-bucket", target, "/config/path")
 
 	// Check node server options
-	assert.Contains(t, nodeServerOp, "test-bucket/test-path")
+	assert.Contains(t, nodeServerOp, "test-bucket")
+	assert.Contains(t, nodeServerOp, "--prefix=test-path/")
 	assert.Contains(t, nodeServerOp, target)
 	assert.Contains(t, nodeServerOp, "--allow-other")
 	assert.Contains(t, nodeServerOp, "--endpoint-url=https://s3.us-east.cloud-object-storage.appdomain.cloud")
@@ -366,7 +367,20 @@ func TestFormulateMountOptions_AllOptions(t *testing.T) {
 	assert.Equal(t, "/var/log/mount-s3", workerNodeOp["log-directory"])
 	assert.Equal(t, "/tmp/cache", workerNodeOp["cache"])
 	assert.Equal(t, "true", workerNodeOp["read-only"])
-	assert.Equal(t, "--dir-mode=0755,--max-threads=32", workerNodeOp["add-mount-param"])
+	assert.Equal(t, "--prefix=test-path/,--dir-mode=0755,--max-threads=32", workerNodeOp["add-mount-param"])
+}
+
+func TestFormulateMountOptions_ObjectPathPrefix(t *testing.T) {
+	for objectPath, want := range map[string]string{
+		"/mypath/data":  "--prefix=mypath/data/",
+		"mypath/data/":  "--prefix=mypath/data/",
+		"/mypath/data/": "--prefix=mypath/data/",
+	} {
+		s3Mounter := &MountS3Mounter{ObjectPath: objectPath}
+		nodeServerOp, _, workerNodeOp := s3Mounter.formulateMountOptions("b", target, "/config/path")
+		assert.Contains(t, nodeServerOp, want)
+		assert.Equal(t, want, workerNodeOp["add-mount-param"])
+	}
 }
 
 func TestFormulateMountOptions_LogLevelDebugCrt(t *testing.T) {
