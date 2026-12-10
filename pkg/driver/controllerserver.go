@@ -199,6 +199,14 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		params["mounter"] = mounter
 	}
 
+	// iamEndpoint priority: 1. secret, 2. storage class param, 3. driver env (IAM_ENDPOINT / default).
+	// The resolved value is always stored in params and hence in the PV.
+	if val := secretMap["iamEndpoint"]; val != "" {
+		params["iamEndpoint"] = val
+	} else if params["iamEndpoint"] == "" && cs.iamEndpoint != "" {
+		params["iamEndpoint"] = cs.iamEndpoint
+	}
+
 	bucketName = secretMap["bucketName"]
 	if bucketName != "" {
 		if err := validation.ValidateBucketName(bucketName); err != nil {
@@ -224,7 +232,7 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		klog.Infof("BucketVersioning value that will be set via storage class params: %s", bucketVersioning)
 	}
 
-	creds, err := getObjectStorageCredentialsFromSecret(secretMap, cs.iamEndpoint)
+	creds, err := getObjectStorageCredentialsFromSecret(secretMap, params["iamEndpoint"])
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
@@ -359,10 +367,12 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 	endPoint := secretMap["cosEndpoint"]
 	locationConstraint := secretMap["locationConstraint"]
 
+	var pv *v1.PersistentVolume
 	if len(secretMap) == 0 {
 		klog.Info("Did not find the secret that matches pvc name. Fetching custom secret from PVC annotations")
 
-		pv, err := cs.Stats.GetPV(volumeID)
+		var err error
+		pv, err = cs.Stats.GetPV(volumeID)
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +406,21 @@ func (cs *controllerServer) DeleteVolume(_ context.Context, req *csi.DeleteVolum
 		secretMap = secretMapCustom
 	}
 
-	creds, err := getObjectStorageCredentialsFromSecret(secretMap, cs.iamEndpoint)
+	// iamEndpoint priority: 1. PV volumeAttributes, 2. secret, 3. driver env (cs.iamEndpoint)
+	var iamEndpoint string
+	if pv != nil && pv.Spec.CSI != nil && pv.Spec.CSI.VolumeAttributes != nil {
+		iamEndpoint = pv.Spec.CSI.VolumeAttributes["iamEndpoint"]
+	}
+	if iamEndpoint == "" {
+		if val, check := secretMap["iamEndpoint"]; check {
+			iamEndpoint = val
+		}
+	}
+	if iamEndpoint == "" {
+		iamEndpoint = cs.iamEndpoint
+	}
+
+	creds, err := getObjectStorageCredentialsFromSecret(secretMap, iamEndpoint)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("Error in getting credentials %v", err))
 	}
@@ -509,7 +533,7 @@ func (cs *controllerServer) ControllerModifyVolume(_ context.Context, req *csi.C
 	return nil, status.Error(codes.Unimplemented, "ControllerModifyVolume")
 }
 
-func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEP string) (*s3client.ObjectStorageCredentials, error) {
+func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEndpoint string) (*s3client.ObjectStorageCredentials, error) {
 	klog.Infof("- getObjectStorageCredentialsFromSecret-")
 	var (
 		accessKey         string
@@ -517,15 +541,7 @@ func getObjectStorageCredentialsFromSecret(secretMap map[string]string, iamEP st
 		apiKey            string
 		serviceInstanceID string
 		authType          string
-		iamEndpoint       string
 	)
-
-	if val, check := secretMap["iamEndpoint"]; check {
-		iamEndpoint = val
-	}
-	if iamEndpoint == "" {
-		iamEndpoint = iamEP
-	}
 
 	if val, check := secretMap[constants.ApiKey]; check {
 		apiKey = val
