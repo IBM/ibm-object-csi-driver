@@ -30,7 +30,7 @@ FROM registry.access.redhat.com/ubi8/ubi AS rclone-builder
 RUN yum install wget git gcc -y
 
 ENV ARCH=amd64
-ENV GO_VERSION=1.26.10
+ENV GO_VERSION=1.26.12
 
 RUN echo $ARCH $GO_VERSION
 
