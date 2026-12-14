@@ -153,14 +153,14 @@ func TestNodePublishVolume(t *testing.T) {
 						Mode: volumeCapabilities[0],
 					},
 				},
-				VolumeContext: map[string]string{
-					"bucketName": bucketName,
-				},
 				Secrets: testSecret,
 			},
 			driverStatsUtils: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
 				CheckMountFn: func(targetPath string) error {
 					return nil
+				},
+				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
+					return bucketName, nil
 				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
@@ -283,7 +283,7 @@ func TestNodePublishVolume(t *testing.T) {
 			expectedErr:  errors.New("S3 Service endpoint not provided"),
 		},
 		{
-			testCaseName: "Negative: Bucket name missing in PV volume attributes",
+			testCaseName: "Negative: Failed to fetch PV",
 			req: &csi.NodePublishVolumeRequest{
 				VolumeId:   testVolumeID,
 				TargetPath: testTargetPath,
@@ -303,12 +303,46 @@ func TestNodePublishVolume(t *testing.T) {
 				CheckMountFn: func(targetPath string) error {
 					return nil
 				},
+				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
+					return "", errors.New("failed to get pv")
+				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
 				Mounter: constants.S3FS,
 			},
 			expectedResp: nil,
-			expectedErr:  errors.New("Bucket name not found in PV volume attributes"),
+			expectedErr:  errors.New("failed to get pv"),
+		},
+		{
+			testCaseName: "Negative: Failed to get bucket Name from PV",
+			req: &csi.NodePublishVolumeRequest{
+				VolumeId:   testVolumeID,
+				TargetPath: testTargetPath,
+				VolumeCapability: &csi.VolumeCapability{
+					AccessMode: &csi.VolumeCapability_AccessMode{
+						Mode: volumeCapabilities[0],
+					},
+				},
+				Secrets: map[string]string{
+					constants.AccessKey:  "testAccessKey",
+					constants.SecretKey:  "testSecretKey",
+					"locationConstraint": "test-region",
+					"cosEndpoint":        "test-endpoint",
+				},
+			},
+			driverStatsUtils: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
+				CheckMountFn: func(targetPath string) error {
+					return nil
+				},
+				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
+					return "", nil
+				},
+			}),
+			Mounter: &mounter.FakeMounterFactory{
+				Mounter: constants.S3FS,
+			},
+			expectedResp: nil,
+			expectedErr:  errors.New("unable to fetch bucket name from pv"),
 		},
 		{
 			testCaseName: "Negative: Mount failed",
@@ -320,9 +354,6 @@ func TestNodePublishVolume(t *testing.T) {
 						Mode: volumeCapabilities[0],
 					},
 				},
-				VolumeContext: map[string]string{
-					"bucketName": bucketName,
-				},
 				Secrets: map[string]string{
 					constants.AccessKey:  "testAccessKey",
 					constants.SecretKey:  "testSecretKey",
@@ -333,6 +364,9 @@ func TestNodePublishVolume(t *testing.T) {
 			driverStatsUtils: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
 				CheckMountFn: func(targetPath string) error {
 					return nil
+				},
+				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
+					return bucketName, nil
 				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
@@ -420,22 +454,20 @@ func TestNodePublishVolumeParamPrecedence(t *testing.T) {
 			},
 		},
 		{
-			testCaseName: "secret used when optional PV volumeAttributes are empty",
-			volCtx:       map[string]string{"bucketName": "pv-bucket", "cosEndpoint": "pv-cos"},
+			testCaseName: "secret used when PV volumeAttributes are empty",
+			volCtx:       map[string]string{"cosEndpoint": "pv-cos"},
 			secrets: map[string]string{
-				"locationConstraint": "secret-loc",
-				"iamEndpoint":        "secret-iam",
-				"objectPath":         "secret-path",
-				"mounter":            constants.S3FS,
+				"bucketName": "secret-bucket", "locationConstraint": "secret-loc",
+				"iamEndpoint": "secret-iam", "objectPath": "secret-path", "mounter": constants.S3FS,
 			},
 			expected: map[string]string{
-				"bucketName": "pv-bucket", "cosEndpoint": "pv-cos", "locationConstraint": "secret-loc",
+				"bucketName": "secret-bucket", "cosEndpoint": "pv-cos", "locationConstraint": "secret-loc",
 				"iamEndpoint": "secret-iam", "objectPath": "secret-path", "mounter": constants.S3FS,
 			},
 		},
 		{
-			testCaseName: "iamEndpoint falls back to driver default; optional keys omitted",
-			volCtx:       map[string]string{"bucketName": "temp-bucket-from-pv", "cosEndpoint": "pv-cos"},
+			testCaseName: "iamEndpoint falls back to driver default; temp bucket read from PV; optional keys omitted",
+			volCtx:       map[string]string{"cosEndpoint": "pv-cos"},
 			secrets:      map[string]string{},
 			expected: map[string]string{
 				"bucketName": "temp-bucket-from-pv", "cosEndpoint": "pv-cos", "iamEndpoint": constants.PublicIAMEndpoint,
