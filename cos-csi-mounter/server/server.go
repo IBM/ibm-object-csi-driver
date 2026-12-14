@@ -170,12 +170,6 @@ func handleCosMount(mounter mounterUtils.MounterUtils, parser MounterArgsParser)
 
 		logger.Info("New mount request with values:", zap.String("Bucket", request.Bucket), zap.String("Path", request.Path), zap.String("Mounter", request.Mounter), zap.Any("Args", redactArgsForLog(request.Args)))
 
-		if request.Mounter != constants.S3FS && request.Mounter != constants.RClone && request.Mounter != constants.AMAZONS3MOUNTER {
-			logger.Error("invalid mounter", zap.Any("mounter", request.Mounter))
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid mounter"})
-			return
-		}
-
 		if err := validateBucketTarget(request.Mounter, request.Bucket); err != nil {
 			logger.Error("invalid bucket target in request", zap.String("bucket", request.Bucket), zap.Error(err))
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid bucket target: %v", err)})
