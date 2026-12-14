@@ -283,7 +283,7 @@ func TestNodePublishVolume(t *testing.T) {
 			expectedErr:  errors.New("S3 Service endpoint not provided"),
 		},
 		{
-			testCaseName: "Negative: Failed to fetch PV",
+			testCaseName: "Negative: Bucket name not provided",
 			req: &csi.NodePublishVolumeRequest{
 				VolumeId:   testVolumeID,
 				TargetPath: testTargetPath,
@@ -303,18 +303,15 @@ func TestNodePublishVolume(t *testing.T) {
 				CheckMountFn: func(targetPath string) error {
 					return nil
 				},
-				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
-					return "", errors.New("failed to get pv")
-				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
 				Mounter: constants.S3FS,
 			},
 			expectedResp: nil,
-			expectedErr:  errors.New("failed to get pv"),
+			expectedErr:  errors.New("Bucket name not provided"),
 		},
 		{
-			testCaseName: "Negative: Failed to get bucket Name from PV",
+			testCaseName: "Negative: Invalid bucket name",
 			req: &csi.NodePublishVolumeRequest{
 				VolumeId:   testVolumeID,
 				TargetPath: testTargetPath,
@@ -328,21 +325,19 @@ func TestNodePublishVolume(t *testing.T) {
 					constants.SecretKey:  "testSecretKey",
 					"locationConstraint": "test-region",
 					"cosEndpoint":        "test-endpoint",
+					"bucketName":         "INVALID_BUCKET_NAME",
 				},
 			},
 			driverStatsUtils: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
 				CheckMountFn: func(targetPath string) error {
 					return nil
 				},
-				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
-					return "", nil
-				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
 				Mounter: constants.S3FS,
 			},
 			expectedResp: nil,
-			expectedErr:  errors.New("unable to fetch bucket name from pv"),
+			expectedErr:  errors.New("invalid bucketName \"INVALID_BUCKET_NAME\""),
 		},
 		{
 			testCaseName: "Negative: Mount failed",
@@ -359,14 +354,12 @@ func TestNodePublishVolume(t *testing.T) {
 					constants.SecretKey:  "testSecretKey",
 					"locationConstraint": "test-region",
 					"cosEndpoint":        "test-endpoint",
+					"bucketName":         bucketName,
 				},
 			},
 			driverStatsUtils: utils.NewFakeStatsUtilsImpl(utils.FakeStatsUtilsFuncStruct{
 				CheckMountFn: func(targetPath string) error {
 					return nil
-				},
-				GetBucketNameFromPVFn: func(volumeID string) (string, error) {
-					return bucketName, nil
 				},
 			}),
 			Mounter: &mounter.FakeMounterFactory{
@@ -466,8 +459,8 @@ func TestNodePublishVolumeParamPrecedence(t *testing.T) {
 			},
 		},
 		{
-			testCaseName: "iamEndpoint falls back to driver default; temp bucket read from PV; optional keys omitted",
-			volCtx:       map[string]string{"cosEndpoint": "pv-cos"},
+			testCaseName: "iamEndpoint falls back to driver default; optional keys omitted",
+			volCtx:       map[string]string{"bucketName": "temp-bucket-from-pv", "cosEndpoint": "pv-cos"},
 			secrets:      map[string]string{},
 			expected: map[string]string{
 				"bucketName": "temp-bucket-from-pv", "cosEndpoint": "pv-cos", "iamEndpoint": constants.PublicIAMEndpoint,
