@@ -162,7 +162,6 @@ func TestHandleCosMount_InvalidMounter(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "invalid args for mounter")
 	assert.Contains(t, w.Body.String(), "unknown mounter: invalid")
 	mockMounter.AssertNotCalled(t, "FuseMount", mock.Anything, mock.Anything, mock.Anything)
 	mockMounter.AssertNotCalled(t, "FuseMountWithEnv", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -188,6 +187,44 @@ func TestHandleCosMount_MissingBucket(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "missing bucket")
+}
+
+func TestHandleCosMount_InvalidBucketTarget_RcloneAndS3FS(t *testing.T) {
+	mockMounter := new(MockMounterUtils)
+	router := gin.Default()
+	router.POST("/mount", handleCosMount(mockMounter, &MockMounterArgsParser{}))
+
+	invalidCases := []struct {
+		mounter string
+		bucket  string
+	}{
+		{mounter: constants.RClone, bucket: "ibmcos:/etc"},
+		{mounter: constants.RClone, bucket: "/etc"},
+		{mounter: constants.RClone, bucket: "local:/etc"},
+		{mounter: constants.RClone, bucket: "ibmcos:../etc"},
+		{mounter: constants.S3FS, bucket: "/etc"},
+		{mounter: constants.S3FS, bucket: "../etc"},
+		{mounter: constants.S3FS, bucket: "invalid..bucket"},
+	}
+
+	for _, tc := range invalidCases {
+		reqBody := map[string]interface{}{
+			"mounter": tc.mounter,
+			"bucket":  tc.bucket,
+			"path":    "/mnt/data",
+			"args":    json.RawMessage(`{"endpoint": "s3.test"}`),
+		}
+		body, _ := json.Marshal(reqBody)
+
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest("POST", "/mount", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, "expected 400 for bucket %s (%s)", tc.bucket, tc.mounter)
+		assert.Contains(t, w.Body.String(), "invalid bucket target")
+	}
 }
 
 func TestHandleCosMount_InvalidMounterArgs(t *testing.T) {
@@ -359,14 +396,22 @@ func TestHandleCosMount_MountS3_FuseMountWithEnvFails(t *testing.T) {
 
 // s3fs and rclone must keep using FuseMount without env vars.
 func TestHandleCosMount_NonS3_DoesNotUseFuseMountWithEnv(t *testing.T) {
-	for _, mounter := range []string{constants.S3FS, constants.RClone} {
-		t.Run(mounter, func(t *testing.T) {
+	testCases := []struct {
+		mounter string
+		bucket  string
+	}{
+		{mounter: constants.S3FS, bucket: "my-bucket"},
+		{mounter: constants.RClone, bucket: "ibmcos:my-bucket"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.mounter, func(t *testing.T) {
 			mockMounter := new(MockMounterUtils)
 			mockParser := new(MockMounterArgsParser)
 
 			request := newS3MountRequest()
-			request.Mounter = mounter
-			expectedArgs := []string{"my-bucket", "/mnt/test"}
+			request.Mounter = tc.mounter
+			request.Bucket = tc.bucket
+			expectedArgs := []string{tc.bucket, "/mnt/test"}
 
 			mockParser.On("Parse", request).Return(expectedArgs, nil)
 			mockMounter.On("FuseMount", request.Path, request.Mounter, expectedArgs).Return(nil)
