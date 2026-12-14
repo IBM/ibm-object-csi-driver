@@ -152,7 +152,14 @@ func (su *DriverStatsUtils) GetBucketUsage(volumeID string) (int64, error) {
 		return 0, err
 	}
 
-	secret, err := fetchSecretUsingPV(pv, su)
+	var secretName, secretNamespace string
+	if pv.Spec.CSI != nil && pv.Spec.CSI.NodePublishSecretRef != nil {
+		klog.Info("secret fetched from PV:\n\t", pv.Spec.CSI.NodePublishSecretRef)
+		secretName = pv.Spec.CSI.NodePublishSecretRef.Name
+		secretNamespace = pv.Spec.CSI.NodePublishSecretRef.Namespace
+	}
+
+	secret, err := fetchSecret(secretName, secretNamespace, su)
 	if err != nil {
 		return 0, err
 	}
@@ -379,12 +386,7 @@ func resolveBucketUsageParams(volumeAttributes map[string]string, secretData map
 	return bucketName, iamTokenURL
 }
 
-func fetchSecretUsingPV(pv *v1.PersistentVolume, su *DriverStatsUtils) (*v1.Secret, error) {
-	klog.Info("secret fetched from PV:\n\t", pv.Spec.CSI.NodePublishSecretRef)
-
-	secretName := pv.Spec.CSI.NodePublishSecretRef.Name
-	secretNamespace := pv.Spec.CSI.NodePublishSecretRef.Namespace
-
+func fetchSecret(secretName, secretNamespace string, su *DriverStatsUtils) (*v1.Secret, error) {
 	if secretName == "" {
 		return nil, fmt.Errorf("secret details not found in the PV, could not fetch the secret")
 	}
@@ -400,7 +402,7 @@ func fetchSecretUsingPV(pv *v1.PersistentVolume, su *DriverStatsUtils) (*v1.Secr
 	}
 
 	if secret == nil {
-		return nil, fmt.Errorf("secret not found with name: %v", secretNamespace)
+		return nil, fmt.Errorf("secret not found with name: %s", secretName)
 	}
 
 	klog.Info("secret details found. secretName: ", secret.Name)

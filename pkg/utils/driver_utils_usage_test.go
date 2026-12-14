@@ -59,3 +59,11 @@ func TestResolveBucketUsageParams(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchSecret_EmptySecretName(t *testing.T) {
+	su := &DriverStatsUtils{}
+	secret, err := fetchSecret("", "default", su)
+	assert.Nil(t, secret)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "secret details not found in the PV")
+}
