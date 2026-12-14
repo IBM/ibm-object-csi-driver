@@ -142,7 +142,7 @@ func (su *DriverStatsUtils) GetTotalCapacityFromPV(volumeID string) (resource.Qu
 }
 
 func (su *DriverStatsUtils) GetBucketUsage(volumeID string) (int64, error) {
-	_, ep, err := su.GetEndpoints()
+	iamEP, ep, err := su.GetEndpoints()
 	if err != nil {
 		return 0, err
 	}
@@ -165,7 +165,7 @@ func (su *DriverStatsUtils) GetBucketUsage(volumeID string) (int64, error) {
 	}
 
 	apiKey := string(secret.Data[constants.ApiKey])
-	bucketName, iamTokenURL := resolveBucketUsageParams(pv.Spec.CSI.VolumeAttributes, secret.Data)
+	bucketName, iamTokenURL := resolveBucketUsageParams(pv.Spec.CSI.VolumeAttributes, secret.Data, iamEP)
 
 	rcOptions := &rc.ResourceConfigurationV1Options{
 		URL: ep,
@@ -368,21 +368,26 @@ func CreateK8sClient() (*kubernetes.Clientset, error) {
 
 // resolveBucketUsageParams returns the bucket name and IAM token URL used to query bucket usage.
 // PV volumeAttributes take precedence over the secret, matching NodePublishVolume. A driver-created
-// (temp) bucket exists only in the PV. If no iamEndpoint is known, the default private endpoint is used.
-func resolveBucketUsageParams(volumeAttributes map[string]string, secretData map[string][]byte) (bucketName, iamTokenURL string) {
+// (temp) bucket exists only in the PV. If no iamEndpoint is provided in PV or secret, defaultIAMEndpoint
+// (from the IAM_ENDPOINT env var) is used, falling back to constants.PrivateIAMEndpoint.
+func resolveBucketUsageParams(volumeAttributes map[string]string, secretData map[string][]byte, defaultIAMEndpoint string) (bucketName, iamTokenURL string) {
 	bucketName = volumeAttributes["bucketName"]
 	if bucketName == "" {
 		bucketName = string(secretData["bucketName"])
 	}
 
-	iamTokenURL = constants.IAMEP
 	iamEndpoint := volumeAttributes["iamEndpoint"]
 	if iamEndpoint == "" {
 		iamEndpoint = string(secretData["iamEndpoint"])
 	}
-	if iamEndpoint != "" {
-		iamTokenURL = strings.TrimSuffix(iamEndpoint, "/") + "/identity/token"
+	if iamEndpoint == "" {
+		iamEndpoint = defaultIAMEndpoint
 	}
+	if iamEndpoint == "" {
+		iamEndpoint = constants.PrivateIAMEndpoint
+	}
+
+	iamTokenURL = strings.TrimSuffix(iamEndpoint, "/") + "/identity/token"
 	return bucketName, iamTokenURL
 }
 

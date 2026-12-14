@@ -26,16 +26,15 @@ func stringSlicesEqualIgnoreOrder(a, b []string) bool {
 func TestNewMounter(t *testing.T) {
 	tests := []struct {
 		name         string
-		attrib       map[string]string
 		secretMap    map[string]string
 		mountOptions []string
 		expected     Mounter
 		expectedErr  error
 	}{
 		{
-			name:   "S3fs Mounter",
-			attrib: map[string]string{"mounter": constants.S3FS},
+			name: "S3fs Mounter",
 			secretMap: map[string]string{
+				"mounter":              constants.S3FS,
 				"cosEndpoint":          "test-endpoint",
 				"locationConstraint":   "test-loc-constraint",
 				"bucketName":           "test-bucket-name",
@@ -61,9 +60,9 @@ func TestNewMounter(t *testing.T) {
 			expectedErr: nil,
 		},
 		{
-			name:   "Rclone Mounter",
-			attrib: map[string]string{"mounter": constants.RClone},
+			name: "Rclone Mounter",
 			secretMap: map[string]string{
+				"mounter":              constants.RClone,
 				"cosEndpoint":          "test-endpoint",
 				"locationConstraint":   "test-loc-constraint",
 				"bucketName":           "test-bucket-name",
@@ -91,8 +90,7 @@ func TestNewMounter(t *testing.T) {
 			expectedErr: nil,
 		},
 		{
-			name:   "Default Mounter",
-			attrib: map[string]string{},
+			name: "Default Mounter",
 			secretMap: map[string]string{
 				"cosEndpoint":          "test-endpoint",
 				"locationConstraint":   "test-loc-constraint",
@@ -123,7 +121,6 @@ func TestNewMounter(t *testing.T) {
 			factory := &CSIMounterFactory{}
 
 			result := factory.NewMounter(MounterParams{
-				Attrib:           test.attrib,
 				SecretMap:        test.secretMap,
 				MountFlags:       test.mountOptions,
 				KnownS3FSOptions: GetKnownS3FSOptions(),

@@ -178,33 +178,12 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 
 	bucketName := volumeAttributes["bucketName"]
 	if bucketName == "" {
-		bucketName = secrets["bucketName"]
+		return nil, status.Error(codes.InvalidArgument, "Bucket name not found in PV volume attributes")
 	}
 
-	// Validate user-provided bucketName or fetch and validate temp bucket from PV.
-	if bucketName != "" {
-		if err := validation.ValidateBucketName(bucketName); err != nil {
-			klog.Errorf("Invalid bucketName: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
-		}
-	} else {
-		tempBucketName, err := ns.Stats.GetBucketNameFromPV(volumeID)
-		if err != nil {
-			klog.Errorf("Unable to fetch pv %v", err)
-			return nil, status.Error(codes.Internal, err.Error())
-		}
-
-		if tempBucketName == "" {
-			klog.Errorf("Unable to fetch bucket name from pv")
-			return nil, status.Error(codes.Internal, "unable to fetch bucket name from pv")
-		}
-
-		if err := validation.ValidateBucketName(tempBucketName); err != nil {
-			klog.Errorf("Invalid bucketName from PV: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q from PV: %v", tempBucketName, err))
-		}
-
-		bucketName = tempBucketName
+	if err := validation.ValidateBucketName(bucketName); err != nil {
+		klog.Errorf("Invalid bucketName: %v", err)
+		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
 	}
 	volumeParams["bucketName"] = bucketName
 
@@ -241,7 +220,6 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	}
 
 	mounterObj := ns.Mounter.NewMounter(mounter.MounterParams{
-		Attrib:           volumeAttributes,
 		SecretMap:        volumeParams,
 		MountFlags:       mountFlags,
 		KnownS3FSOptions: ns.KnownS3FSOptions,
@@ -280,7 +258,7 @@ func (ns *nodeServer) NodeUnpublishVolume(_ context.Context, req *csi.NodeUnpubl
 	}
 
 	mounterObj := ns.Mounter.NewMounter(mounter.MounterParams{
-		Attrib: attrib,
+		SecretMap: attrib,
 	})
 
 	klog.Info("-NodeUnpublishVolume-: Unmount")

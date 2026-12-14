@@ -39,7 +39,6 @@ type Mounter interface {
 type CSIMounterFactory struct{}
 
 type MounterParams struct {
-	Attrib          map[string]string
 	SecretMap       map[string]string
 	MountFlags      []string
 	KnownS3FSOptions *pkgutils.Set
@@ -57,14 +56,11 @@ func NewCSIMounterFactory() *CSIMounterFactory {
 }
 
 func (s *CSIMounterFactory) NewMounter(params MounterParams) Mounter {
-	attrib := params.Attrib
 	secretMap := params.SecretMap
 	mountFlags := params.MountFlags
 	knownS3FSOptions := params.KnownS3FSOptions
 	defaultMOMap := params.DefaultMOMap
 	klog.Info("-NewMounter-")
-	var mounter, val string
-	var check bool
 
 	if secretMap == nil {
 		secretMap = map[string]string{}
@@ -73,16 +69,7 @@ func (s *CSIMounterFactory) NewMounter(params MounterParams) Mounter {
 		mountFlags = []string{}
 	}
 
-	// Select mounter as per storage class
-	if val, check = attrib["mounter"]; check {
-		mounter = val
-	} else {
-		// if mounter not set in storage class
-		if val, check = secretMap["mounter"]; check {
-			mounter = val
-		}
-	}
-
+	mounter := secretMap["mounter"]
 	mounterUtils := &(mounterUtils.MounterOptsUtils{})
 
 	switch mounter {

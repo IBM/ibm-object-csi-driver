@@ -63,7 +63,7 @@ func TestFieldsEndToEnd_S3FS(t *testing.T) {
 	attrib, params := nodePublishParams(constants.S3FS)
 
 	m := NewCSIMounterFactory().NewMounter(MounterParams{
-		Attrib: attrib, SecretMap: params, KnownS3FSOptions: GetKnownS3FSOptions(),
+		SecretMap: params, KnownS3FSOptions: GetKnownS3FSOptions(),
 		DefaultMOMap: map[string]string{},
 	})
 	s3, ok := m.(*S3fsMounter)
@@ -89,7 +89,7 @@ func TestFieldsEndToEnd_Rclone(t *testing.T) {
 	restoreMounterHooks(t)
 	attrib, params := nodePublishParams(constants.RClone)
 
-	m := NewCSIMounterFactory().NewMounter(MounterParams{Attrib: attrib, SecretMap: params})
+	m := NewCSIMounterFactory().NewMounter(MounterParams{SecretMap: params})
 	rc, ok := m.(*RcloneMounter)
 	assert.True(t, ok, "mounter=rclone must yield *RcloneMounter")
 	assert.Equal(t, "pv-bucket", rc.BucketName)
@@ -135,7 +135,7 @@ func TestFieldsEndToEnd_NoObjectPath(t *testing.T) {
 		delete(attrib, "objectPath")
 		delete(params, "objectPath")
 		m := NewCSIMounterFactory().NewMounter(MounterParams{
-			Attrib: attrib, SecretMap: params, KnownS3FSOptions: GetKnownS3FSOptions(),
+			SecretMap: params, KnownS3FSOptions: GetKnownS3FSOptions(),
 			DefaultMOMap: map[string]string{},
 		})
 		assert.Equal(t, want, captureWorkerMount(t, m)["bucket"], mounterType)
