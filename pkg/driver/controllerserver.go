@@ -24,6 +24,7 @@ import (
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
 	"github.com/IBM/ibm-object-csi-driver/pkg/s3client"
 	"github.com/IBM/ibm-object-csi-driver/pkg/utils"
+	"github.com/IBM/ibm-object-csi-driver/pkg/validation"
 	"github.com/aws/smithy-go"
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"go.uber.org/zap"
@@ -132,6 +133,9 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 		klog.Info("custom secret parameters parsed successfully, length of custom secret: ", len(secretMapCustom))
 
 		if objectPath, exists := secretMapCustom["objectPath"]; exists {
+			if err := validation.ValidateObjectPath(objectPath); err != nil {
+				return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
+			}
 			klog.Infof("volume_id:%q objectPath found in secret: %q", volumeID, objectPath)
 			params["objectPath"] = objectPath
 		} else {
@@ -196,6 +200,11 @@ func (cs *controllerServer) CreateVolume(_ context.Context, req *csi.CreateVolum
 	}
 
 	bucketName = secretMap["bucketName"]
+	if bucketName != "" {
+		if err := validation.ValidateBucketName(bucketName); err != nil {
+			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
+		}
+	}
 
 	// Check for bucketVersioning parameter
 	if val, ok := secretMap[constants.BucketVersioning]; ok && val != "" {

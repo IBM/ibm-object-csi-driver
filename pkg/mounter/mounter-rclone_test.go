@@ -167,7 +167,9 @@ func TestRcloneMount_NodeServer_Positive(t *testing.T) {
 }
 
 func TestRcloneMount_CreateConfigFails_Negative(t *testing.T) {
-	rclone := &RcloneMounter{}
+	rclone := &RcloneMounter{
+		BucketName: "testBucket",
+	}
 
 	createConfigWrap = func(_ string, _ *RcloneMounter, _ []string) error {
 		return errors.New("failed to create config file")
@@ -677,13 +679,14 @@ func TestRcloneMount_WorkerNode_InjectedBucketName_CannotOverridePath(t *testing
 
 	var parsed map[string]interface{}
 	assert.NoError(t, json.Unmarshal([]byte(capturedPayload), &parsed),
-		"payload must remain valid JSON even with attacker-controlled bucket name: %s", capturedPayload)
+		"payload must remain valid JSON: %s", capturedPayload)
 
-	assert.Equal(t, legitimateTarget, parsed["path"],
-		"injected bucket name must not override the legitimate mount path")
-
-	assert.NotEqual(t, "/var/lib/kubelet/pods/victim/volumes/kubernetes.io~csi/pvc-victim/mount", parsed["path"],
-		"attacker-injected path must not become the mount path")
+	// "path" must keep the legitimate target, not the injected victim path.
+	assert.Equal(t, legitimateTarget, parsed["path"])
+	// The attack string stays a single escaped string value under "bucket".
+	assert.Contains(t, parsed["bucket"], attackBucketName)
+	_, hasZ := parsed["z"]
+	assert.False(t, hasZ, "injected key must not appear at top level")
 }
 
 func TestRcloneUnmount_WorkerNode_PayloadIsValidJSON(t *testing.T) {
@@ -988,6 +991,40 @@ func TestClassifyRcloneParams_EmptyAndWhitespace(t *testing.T) {
 
 	assert.Nil(t, configOpts)
 	assert.Nil(t, cliFlags)
+}
+
+// TestUpdateMountOptions_ForbiddenConfigKeysDropped verifies that config keys
+// that could hijack the backend or tamper with credentials are dropped (case-insensitive)
+// from secret mountOptions, while allowed config keys and CLI flags are preserved.
+func TestUpdateMountOptions_ForbiddenConfigKeysDropped(t *testing.T) {
+	options := []string{
+		"type=local",
+		"provider=AWS",
+		"endpoint=http://evil.example.com",
+		"access_key_id=x",
+		"secret_access_key=y",
+		"ibm_api_key=z",
+		"ibm_resource_instance_id=abc",
+		"ibm_iam_endpoint=http://evil.example.com",
+		"location_constraint=us",
+		"env_auth=true",
+		"v2_auth=false",
+		"auth_type=hmac",
+		"client=x",
+		"TYPE=local",
+		" Provider = AWS",
+		"upload_concurrency=16",
+		"--transfers=8",
+	}
+	secret := map[string]string{
+		"mountOptions": strings.Join(options, "\n"),
+	}
+	result := updateMountOptions(nil, secret)
+	assert.ElementsMatch(t, []string{"upload_concurrency=16", "--transfers=8"}, result)
+
+	configOpts, cliFlags := classifyRcloneParams(result)
+	assert.Equal(t, []string{"upload_concurrency=16"}, configOpts)
+	assert.Equal(t, []string{"--transfers=8"}, cliFlags)
 }
 
 // TestClassifyRcloneParams_MixedXlsxParams verifies the complete xlsx sample:
