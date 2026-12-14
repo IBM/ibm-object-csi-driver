@@ -44,7 +44,9 @@ type MountS3Mounter struct {
 
 const (
 	s3MountLogDirectory = "/var/log/mount-s3"
+)
 
+const (
 	s3MountCredentialsFile = "credentials"
 	s3MountConfigFile      = "config"
 	s3MountAwsProfile      = "default"
@@ -201,7 +203,6 @@ func (s3 *MountS3Mounter) Mount(source string, target string) error {
 		return err
 	}
 
-	// mount-s3 takes a bare bucket name; objectPath is passed as --prefix
 	bucketName := s3.BucketName
 
 	args, envVars, wnOp := s3.formulateMountOptions(bucketName, target, configPathWithVolID)
