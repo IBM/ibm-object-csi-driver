@@ -3,10 +3,10 @@ name: CI & Release
 on:
   push:
     branches:
-    - aws-s3mounter
+      - main
   pull_request:
     branches:
-    - aws-s3mounter
+      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -125,24 +125,24 @@ jobs:
       with:
         go-version-file: 'go.mod'
 
-      - name: Build Debian and RPM packages for cos-csi-mounter systemd service
-        run: |
-          cd ${{ matrix.package_dir }}
-          make packages
+    - name: Build Debian and RPM packages for cos-csi-mounter systemd service
+      run: |
+        cd ${{ matrix.package_dir }}
+        make packages
 
-      - name: Latest Version (Tag and Release)
-        if: success()
-        id: release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.deb.tar.gz
-            /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.deb.tar.gz.sha256
-            /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.rpm.tar.gz
-            /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.rpm.tar.gz.sha256
-          tag_name: v1.0.11
-          name: v1.0.11
-          body: |
-            ## 🚀 What's New
-            - Add support to accept additional rclone CLI flags.
-          prerelease: ${{ env.IS_LATEST_RELEASE != 'true' }}
+    - name: Latest Version (Tag and Release)
+      if: success()
+      id: release
+      uses: softprops/action-gh-release@v3
+      with:
+        files: |
+          /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.deb.tar.gz
+          /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.deb.tar.gz.sha256
+          /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.rpm.tar.gz
+          /home/runner/work/ibm-object-csi-driver/ibm-object-csi-driver/cos-csi-mounter/cos-csi-mounter-${{ env.APP_VERSION }}.rpm.tar.gz.sha256
+        tag_name: v1.0.11
+        name: v1.0.11
+        body: |
+          ## 🚀 What's New
+          - Add support to accept additional rclone CLI flags.
+        prerelease: ${{ env.IS_LATEST_RELEASE != 'true' }}
