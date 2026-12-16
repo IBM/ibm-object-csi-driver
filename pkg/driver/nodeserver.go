@@ -159,11 +159,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	}
 	volumeParams["cosEndpoint"] = cosEndpoint
 
-	locationConstraint := volumeAttributes["locationConstraint"]
-	if locationConstraint == "" {
-		locationConstraint = secrets["locationConstraint"]
-	}
-	if locationConstraint != "" {
+	if locationConstraint := volumeAttributes["locationConstraint"]; locationConstraint != "" {
 		volumeParams["locationConstraint"] = locationConstraint
 	}
 
@@ -202,19 +198,11 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 		volumeParams["objectPath"] = objectPath
 	}
 
-	client := volumeAttributes["client"]
-	if client == "" {
-		client = secrets["client"]
-	}
-	if client != "" {
+	if client := volumeAttributes["client"]; client != "" {
 		volumeParams["client"] = client
 	}
 
-	mounterType := volumeAttributes["mounter"]
-	if mounterType == "" {
-		mounterType = secrets["mounter"]
-	}
-	if mounterType != "" {
+	if mounterType := volumeAttributes["mounter"]; mounterType != "" {
 		volumeParams["mounter"] = mounterType
 	}
 
