@@ -4,49 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"regexp"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
 )
 
-// rcloneFlagPattern matches a valid rclone CLI flag token:
-//
-//	--flag-name          (boolean flag)
-//	--flag-name=value    (flag with value; value is an opaque string)
-//
-// Flag names must start with a lowercase letter and contain only [a-z0-9-].
-var rcloneFlagPattern = regexp.MustCompile(`^--([a-z][a-z0-9-]*)(?:=(.*))?$`)
-
-// rcloneKnownFlags is the set of flag names already covered by the typed
-// RCloneArgs fields. add-mount-param tokens whose flag name matches one of these
-// are rejected to prevent accidental or malicious override of a validated
-// parameter (e.g. trying to override --config via add-mount-param).
-var rcloneKnownFlags = jsonFieldNames(RCloneArgs{})
-
 var ReadConfigFile = os.ReadFile
-
-// validateAddMountParam validates every comma-separated token in the add-mount-param
-// string. Each token must look like --flag or --flag=value (lowercase rclone
-// flag name format). Tokens whose flag name collides with a known RCloneArgs
-// field are rejected to prevent override attacks.
-func validateAddMountParam(extra string) error {
-	for _, token := range strings.Split(extra, ",") {
-		token = strings.TrimSpace(token)
-		if token == "" {
-			continue
-		}
-		m := rcloneFlagPattern.FindStringSubmatch(token)
-		if m == nil {
-			return fmt.Errorf("add-mount-param: invalid token %q: must be --flag or --flag=value with a lowercase flag name", token)
-		}
-		flagName := m[1]
-		if _, reserved := rcloneKnownFlags[flagName]; reserved {
-			return fmt.Errorf("add-mount-param: flag %q is already a known parameter and cannot be set via add-mount-param", flagName)
-		}
-	}
-	return nil
-}
 
 func validateRcloneConfigFile(configPath string) error {
 	if configPath == "" {
@@ -101,44 +66,74 @@ func validateRcloneConfigFile(configPath string) error {
 }
 
 type RCloneArgs struct {
-	AllowOther            string `json:"allow-other,omitempty"`
-	AllowRoot             string `json:"allow-root,omitempty"`
-	AsyncRead             string `json:"async-read,omitempty"`
-	AttrTimeout           string `json:"attr-timeout,omitempty"`
-	ConfigPath            string `json:"config,omitempty"`
-	Daemon                string `json:"daemon,omitempty"`
-	DaemonTimeout         string `json:"daemon-timeout,omitempty"`
-	DaemonWait            string `json:"daemon-wait,omitempty"`
-	DirCacheTime          string `json:"dir-cache-time,omitempty"`
-	DirectIO              string `json:"direct-io,omitempty"`
-	GID                   string `json:"gid,omitempty"`
-	LogFile               string `json:"log-file,omitempty"`
-	LogLevel              string `json:"log-level,omitempty"`
-	MultiThreadCutoff     string `json:"multi-thread-cutoff,omitempty"`
-	NoModificationTime    string `json:"no-modtime,omitempty"`
-	PollInterval          string `json:"poll-interval,omitempty"`
-	ReadOnly              string `json:"read-only,omitempty"`
-	UID                   string `json:"uid,omitempty"`
-	UMask                 string `json:"umask,omitempty"`
-	VfsCacheMaxAge        string `json:"vfs-cache-max-age,omitempty"`
-	VfsCacheMaxSize       string `json:"vfs-cache-max-size,omitempty"`
-	VfsCacheMinFreeSpace  string `json:"vfs-cache-min-free-space,omitempty"`
-	VfsCacheMode          string `json:"vfs-cache-mode,omitempty"`
-	VfsCachePollInterval  string `json:"vfs-cache-poll-interval,omitempty"`
-	VfsDiskSpaceTotalSize string `json:"vfs-disk-space-total-size,omitempty"`
-	VfsReadAhead          string `json:"vfs-read-ahead,omitempty"`
-	VfsReadChunkSize      string `json:"vfs-read-chunk-size,omitempty"`
-	VfsReadChunkSizeLimit string `json:"vfs-read-chunk-size-limit,omitempty"`
-	VfsReadChunkStreams   string `json:"vfs-read-chunk-streams,omitempty"`
-	VfsReadWait           string `json:"vfs-read-wait,omitempty"`
-	VfsRefresh            string `json:"vfs-refresh,omitempty"`
-	VfsWriteBack          string `json:"vfs-write-back,omitempty"`
-	VfsWriteWait          string `json:"vfs-write-wait,omitempty"`
-	WriteBackCache        string `json:"write-back-cache,omitempty"`
-	// AddMountParam allows passing additional rclone mount flags not covered by
-	// the fields above, as a comma-separated list of --flag or --flag=value
-	// tokens. Example: "--transfers=4,--checkers=8,--s3-upload-concurrency=16"
-	AddMountParam string `json:"add-mount-param,omitempty"`
+	AllowOther                 string `json:"allow-other,omitempty"`
+	AsyncRead                  string `json:"async-read,omitempty"`
+	AttrTimeout                string `json:"attr-timeout,omitempty"`
+	ConfigPath                 string `json:"config,omitempty"`
+	Daemon                     string `json:"daemon,omitempty"`
+	DaemonTimeout              string `json:"daemon-timeout,omitempty"`
+	DaemonWait                 string `json:"daemon-wait,omitempty"`
+	DirCacheTime               string `json:"dir-cache-time,omitempty"`
+	DirectIO                   string `json:"direct-io,omitempty"`
+	GID                        string `json:"gid,omitempty"`
+	LogFile                    string `json:"log-file,omitempty"`
+	LogLevel                   string `json:"log-level,omitempty"`
+	MaxConnections             string `json:"max-connections,omitempty"`
+	MultiThreadCutoff          string `json:"multi-thread-cutoff,omitempty"`
+	NoModificationTime         string `json:"no-modtime,omitempty"`
+	PollInterval               string `json:"poll-interval,omitempty"`
+	ReadOnly                   string `json:"read-only,omitempty"`
+	UID                        string `json:"uid,omitempty"`
+	VfsCacheMaxAge             string `json:"vfs-cache-max-age,omitempty"`
+	VfsCacheMaxSize            string `json:"vfs-cache-max-size,omitempty"`
+	VfsCacheMinFreeSpace       string `json:"vfs-cache-min-free-space,omitempty"`
+	VfsCacheMode               string `json:"vfs-cache-mode,omitempty"`
+	VfsCachePollInterval       string `json:"vfs-cache-poll-interval,omitempty"`
+	VfsDiskSpaceTotalSize      string `json:"vfs-disk-space-total-size,omitempty"`
+	VfsReadAhead               string `json:"vfs-read-ahead,omitempty"`
+	VfsReadChunkSize           string `json:"vfs-read-chunk-size,omitempty"`
+	VfsReadChunkSizeLimit      string `json:"vfs-read-chunk-size-limit,omitempty"`
+	VfsReadChunkStreams        string `json:"vfs-read-chunk-streams,omitempty"`
+	VfsReadWait                string `json:"vfs-read-wait,omitempty"`
+	VfsRefresh                 string `json:"vfs-refresh,omitempty"`
+	VfsWriteBack               string `json:"vfs-write-back,omitempty"`
+	VfsWriteWait               string `json:"vfs-write-wait,omitempty"`
+	WriteBackCache             string `json:"write-back-cache,omitempty"`
+	VfsFastFingerprint         string `json:"vfs-fast-fingerprint,omitempty"`
+	VfsCaseInsensitive         string `json:"vfs-case-insensitive,omitempty"`
+	VfsBlockNormDupes          string `json:"vfs-block-norm-dupes,omitempty"`
+	VfsUsedIsSize              string `json:"vfs-used-is-size,omitempty"`
+	VfsHandleCaching           string `json:"vfs-handle-caching,omitempty"`
+	NoChecksum                 string `json:"no-checksum,omitempty"`
+	NoSeek                     string `json:"no-seek,omitempty"`
+	MaxReadAhead               string `json:"max-read-ahead,omitempty"`
+	DefaultPermissions         string `json:"default-permissions,omitempty"`
+	MountCaseInsensitive       string `json:"mount-case-insensitive,omitempty"`
+	Transfers                  string `json:"transfers,omitempty"`
+	Checkers                   string `json:"checkers,omitempty"`
+	BufferSize                 string `json:"buffer-size,omitempty"`
+	MaxBufferMemory            string `json:"max-buffer-memory,omitempty"`
+	MultiThreadStreams         string `json:"multi-thread-streams,omitempty"`
+	MultiThreadChunkSize       string `json:"multi-thread-chunk-size,omitempty"`
+	MultiThreadWriteBufferSize string `json:"multi-thread-write-buffer-size,omitempty"`
+	UseMmap                    string `json:"use-mmap,omitempty"`
+	BwLimit                    string `json:"bwlimit,omitempty"`
+	BwLimitFile                string `json:"bwlimit-file,omitempty"`
+	TPSLimit                   string `json:"tpslimit,omitempty"`
+	TPSLimitBurst              string `json:"tpslimit-burst,omitempty"`
+	Timeout                    string `json:"timeout,omitempty"`
+	ContTimeout                string `json:"contimeout,omitempty"`
+	ExpectContinueTimeout      string `json:"expect-continue-timeout,omitempty"`
+	Retries                    string `json:"retries,omitempty"`
+	LowLevelRetries            string `json:"low-level-retries,omitempty"`
+	RetriesSleep               string `json:"retries-sleep,omitempty"`
+	UseJSONLog                 string `json:"use-json-log,omitempty"`
+	FastList                   string `json:"fast-list,omitempty"`
+	UseServerModtime           string `json:"use-server-modtime,omitempty"`
+	NoGzipEncoding             string `json:"no-gzip-encoding,omitempty"`
+	DisableHTTP2               string `json:"disable-http2,omitempty"`
+	DisableHTTPKeepAlives      string `json:"disable-http-keep-alives,omitempty"`
+	NoUnicodeNormalization     string `json:"no-unicode-normalization,omitempty"`
 }
 
 func (args RCloneArgs) PopulateArgsSlice(bucket, targetPath string) ([]string, error) {
@@ -154,26 +149,13 @@ func (args RCloneArgs) PopulateArgsSlice(bucket, targetPath string) ([]string, e
 		return nil, err
 	}
 
-	// Convert to key=value slice, skipping add-mount-param (handled separately below)
+	// Convert to key=value slice
 	result := []string{"mount", bucket, targetPath}
 	for k, v := range m {
-		if k == "add-mount-param" {
-			continue
-		}
 		result = append(result, fmt.Sprintf("--%s=%v", k, v)) // --key=value
 	}
 
-	// Append each validated add-mount-param token as its own argument
-	if args.AddMountParam != "" {
-		for _, token := range strings.Split(args.AddMountParam, ",") {
-			token = strings.TrimSpace(token)
-			if token != "" {
-				result = append(result, token)
-			}
-		}
-	}
-
-	return result, nil // [mount, bucket, path, --key1=value1, --key2=value2, ..., --extra1=val, ...]
+	return result, nil // [mount, bucket, path, --key1=value1, --key2=value2, ...]
 }
 
 func (args RCloneArgs) Validate(targetPath string) error {
@@ -189,14 +171,6 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		}
 	}
 
-	// Check if value of allow-root parameter is boolean "true" or "false"
-	if args.AllowRoot != "" {
-		if isBool := isBoolString(args.AllowRoot); !isBool {
-			logger.Error("cannot convert value of allow-root into boolean", zap.Any("allow-root", args.AllowRoot))
-			return fmt.Errorf("cannot convert value of allow-root into boolean: %v", args.AllowRoot)
-		}
-	}
-
 	// Check if value of async-read parameter is boolean "true" or "false"
 	if args.AsyncRead != "" {
 		if isBool := isBoolString(args.AsyncRead); !isBool {
@@ -205,7 +179,19 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		}
 	}
 
-	// Check if rclone config file exists or not
+	// Check if rclone config file exists and is in the authorized directory
+	if args.ConfigPath != "" {
+		cleanConfig := filepath.Clean(args.ConfigPath)
+		if !strings.HasPrefix(cleanConfig, "/var/lib/coscsi-config/") && !strings.HasPrefix(cleanConfig, "/var/data/coscsi-config/") {
+			logger.Error("invalid config path location", zap.String("config", args.ConfigPath))
+			return fmt.Errorf("invalid config path %q; must reside under /var/lib/coscsi-config/ or /var/data/coscsi-config/", args.ConfigPath)
+		}
+		if !strings.HasSuffix(cleanConfig, "/rclone.conf") {
+			logger.Error("invalid config file name", zap.String("config", args.ConfigPath))
+			return fmt.Errorf("invalid config file %q; must end with /rclone.conf", args.ConfigPath)
+		}
+	}
+
 	if exists, err := FileExists(args.ConfigPath); err != nil {
 		logger.Error("error checking rclone config file existence")
 		return fmt.Errorf("error checking rclone config file existence")
@@ -224,6 +210,28 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		if isBool := isBoolString(args.Daemon); !isBool {
 			logger.Error("cannot convert value of daemon into boolean", zap.Any("daemon", args.Daemon))
 			return fmt.Errorf("cannot convert value of daemon into boolean: %v", args.Daemon)
+		}
+	}
+
+	// Check if log-file is the authorized driver log file path
+	if args.LogFile != "" && args.LogFile != "/var/log/rclone.log" {
+		logger.Error("invalid log-file parameter", zap.String("log-file", args.LogFile))
+		return fmt.Errorf("invalid log-file %q; only '/var/log/rclone.log' is permitted", args.LogFile)
+	}
+
+	// Check if uid is valid numeric string
+	if args.UID != "" {
+		if _, err := strconv.ParseUint(args.UID, 10, 32); err != nil {
+			logger.Error("cannot convert value of uid into unsigned integer", zap.String("uid", args.UID))
+			return fmt.Errorf("cannot convert value of uid into unsigned integer: %v", args.UID)
+		}
+	}
+
+	// Check if gid is valid numeric string
+	if args.GID != "" {
+		if _, err := strconv.ParseUint(args.GID, 10, 32); err != nil {
+			logger.Error("cannot convert value of gid into unsigned integer", zap.String("gid", args.GID))
+			return fmt.Errorf("cannot convert value of gid into unsigned integer: %v", args.GID)
 		}
 	}
 
@@ -264,14 +272,6 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		if isBool := isBoolString(args.WriteBackCache); !isBool {
 			logger.Error("cannot convert value of write-back-cache into boolean", zap.Any("write-back-cache", args.WriteBackCache))
 			return fmt.Errorf("cannot convert value of write-back-cache into boolean: %v", args.WriteBackCache)
-		}
-	}
-
-	// Validate add-mount-param tokens: format and reserved-name check
-	if args.AddMountParam != "" {
-		if err := validateAddMountParam(args.AddMountParam); err != nil {
-			logger.Error("invalid add-mount-param value", zap.Error(err))
-			return err
 		}
 	}
 

@@ -59,53 +59,81 @@ var (
 )
 
 // rcloneServerKnownFlags is the set of flag names that correspond to typed
-// fields on the cos-csi-mounter server's RCloneArgs struct (i.e. the json tags
-// without the "add-mount-param" transport key itself). Any CLI flag whose name is
-// in this set is sent as its own key in the worker-node JSON payload.
-// All other CLI flags are accumulated into the "add-mount-param" transport key so
-// the server's strict JSON decoder does not reject them.
+// fields on the cos-csi-mounter server's RCloneArgs struct (i.e. its json tags).
+// Any CLI flag whose name is in this set is sent as its own key in the
+// worker-node JSON payload. Any other CLI flag is dropped with a warning: the
+// server has no free-form pass-through and its strict JSON decoder rejects
+// unknown keys.
 //
 // This list must stay in sync with the json tags of RCloneArgs in
 // cos-csi-mounter/server/rclone.go.
 var rcloneServerKnownFlags = map[string]struct{}{
-	"allow-other":               {},
-	"allow-root":                {},
-	"async-read":                {},
-	"attr-timeout":              {},
-	"config":                    {},
-	"daemon":                    {},
-	"daemon-timeout":            {},
-	"daemon-wait":               {},
-	"dir-cache-time":            {},
-	"direct-io":                 {},
-	"gid":                       {},
-	"log-file":                  {},
-	"log-level":                 {},
-	"multi-thread-cutoff":       {},
-	"no-modtime":                {},
-	"poll-interval":             {},
-	"read-only":                 {},
-	"uid":                       {},
-	"umask":                     {},
-	"vfs-cache-max-age":         {},
-	"vfs-cache-max-size":        {},
-	"vfs-cache-min-free-space":  {},
-	"vfs-cache-mode":            {},
-	"vfs-cache-poll-interval":   {},
-	"vfs-disk-space-total-size": {},
-	"vfs-read-ahead":            {},
-	"vfs-read-chunk-size":       {},
-	"vfs-read-chunk-size-limit": {},
-	"vfs-read-chunk-streams":    {},
-	"vfs-read-wait":             {},
-	"vfs-refresh":               {},
-	"vfs-write-back":            {},
-	"vfs-write-wait":            {},
-	"write-back-cache":          {},
+	"async-read":                     {},
+	"attr-timeout":                   {},
+	"buffer-size":                    {},
+	"bwlimit":                        {},
+	"bwlimit-file":                   {},
+	"checkers":                       {},
+	"contimeout":                     {},
+	"daemon-timeout":                 {},
+	"daemon-wait":                    {},
+	"default-permissions":            {},
+	"dir-cache-time":                 {},
+	"direct-io":                      {},
+	"disable-http-keep-alives":       {},
+	"disable-http2":                  {},
+	"expect-continue-timeout":        {},
+	"fast-list":                      {},
+	"log-level":                      {},
+	"low-level-retries":              {},
+	"max-buffer-memory":              {},
+	"max-connections":                {},
+	"max-read-ahead":                 {},
+	"mount-case-insensitive":         {},
+	"multi-thread-chunk-size":        {},
+	"multi-thread-cutoff":            {},
+	"multi-thread-streams":           {},
+	"multi-thread-write-buffer-size": {},
+	"no-checksum":                    {},
+	"no-gzip-encoding":               {},
+	"no-modtime":                     {},
+	"no-seek":                        {},
+	"no-unicode-normalization":       {},
+	"poll-interval":                  {},
+	"retries":                        {},
+	"retries-sleep":                  {},
+	"timeout":                        {},
+	"tpslimit":                       {},
+	"tpslimit-burst":                 {},
+	"transfers":                      {},
+	"use-json-log":                   {},
+	"use-mmap":                       {},
+	"use-server-modtime":             {},
+	"vfs-block-norm-dupes":           {},
+	"vfs-cache-max-age":              {},
+	"vfs-cache-max-size":             {},
+	"vfs-cache-min-free-space":       {},
+	"vfs-cache-mode":                 {},
+	"vfs-cache-poll-interval":        {},
+	"vfs-case-insensitive":           {},
+	"vfs-disk-space-total-size":      {},
+	"vfs-fast-fingerprint":           {},
+	"vfs-handle-caching":             {},
+	"vfs-read-ahead":                 {},
+	"vfs-read-chunk-size":            {},
+	"vfs-read-chunk-size-limit":      {},
+	"vfs-read-chunk-streams":         {},
+	"vfs-read-wait":                  {},
+	"vfs-refresh":                    {},
+	"vfs-used-is-size":               {},
+	"vfs-write-back":                 {},
+	"vfs-write-wait":                 {},
+	"write-back-cache":               {},
 }
 
 // rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
-// being specified in secret mountOptions (e.g., to prevent backend hijacking or credential tampering).
+// being specified in secret mountOptions (e.g., to prevent backend hijacking, credential tampering,
+// or overriding driver-owned mount parameters).
 var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"type":                     {},
 	"provider":                 {},
@@ -120,6 +148,19 @@ var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"v2_auth":                  {},
 	"auth_type":                {},
 	"client":                   {},
+	"config":                   {},
+	"log_file":                 {},
+	"log-file":                 {},
+	"read_only":                {},
+	"read-only":                {},
+	"uid":                      {},
+	"gid":                      {},
+	"daemon":                   {},
+	"allow_other":              {},
+	"allow-other":              {},
+	"allow_root":               {},
+	"allow-root":               {},
+	"umask":                    {},
 }
 
 type RcloneMounterParams struct {
@@ -558,36 +599,29 @@ func (rclone *RcloneMounter) formulateMountOptions(bucket, target, configPathWit
 
 	// Append extra CLI flags classified from MountOptions (keys with "--" or single "-<letter>").
 	//
-	// Flags whose name is in rcloneServerKnownFlags map to a typed field on the
-	// server's RCloneArgs struct and are sent as individual JSON keys in the
-	// worker-node payload. All other additional rclone flags are passed as a comma-separated "add-mount-param" string.
-	var extraFlagTokens []string
+	// Only flags whose name is in rcloneServerKnownFlags are accepted: each maps to
+	// a typed field on the server's RCloneArgs struct and is sent as an individual
+	// JSON key in the worker-node payload. Any other flag is dropped, from both
+	// the worker payload and the local CLI args, so it never reaches rclone.
 	for _, flag := range extraCLIFlags {
-		nodeServerOp = append(nodeServerOp, flag)
-
 		// Strip leading dashes and split on first "=" to get the flag name.
 		stripped := strings.TrimPrefix(flag, "--")
 		stripped = strings.TrimPrefix(stripped, "-")
 		parts := strings.SplitN(stripped, "=", 2)
 		flagName := parts[0]
-		if flagName == "" {
+
+		if _, isKnown := rcloneServerKnownFlags[flagName]; !isKnown {
+			klog.Warningf("Dropping unsupported rclone mount option: %s", flagName)
 			continue
 		}
 
-		if _, isKnown := rcloneServerKnownFlags[flagName]; isKnown {
-			// Known field: set/override the entry in workerNodeOp.
-			if len(parts) == 2 {
-				workerNodeOp[flagName] = parts[1]
-			} else {
-				workerNodeOp[flagName] = "true"
-			}
+		nodeServerOp = append(nodeServerOp, flag)
+		// Known field: set/override the entry in workerNodeOp.
+		if len(parts) == 2 {
+			workerNodeOp[flagName] = parts[1]
 		} else {
-			// Unknown to the server: collect as-is for the add-mount-param transport key.
-			extraFlagTokens = append(extraFlagTokens, flag)
+			workerNodeOp[flagName] = "true"
 		}
-	}
-	if len(extraFlagTokens) > 0 {
-		workerNodeOp["add-mount-param"] = strings.Join(extraFlagTokens, ",")
 	}
 
 	return
