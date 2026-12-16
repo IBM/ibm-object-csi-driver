@@ -142,24 +142,36 @@ func (su *DriverStatsUtils) GetTotalCapacityFromPV(volumeID string) (resource.Qu
 }
 
 func (su *DriverStatsUtils) GetBucketUsage(volumeID string) (int64, error) {
-	_, ep, err := su.GetEndpoints()
+	iamEP, ep, err := su.GetEndpoints()
 	if err != nil {
 		return 0, err
 	}
 
-	secret, err := fetchSecretUsingPV(volumeID, su)
+	pv, err := su.GetPV(volumeID)
+	if err != nil {
+		return 0, err
+	}
+
+	var secretName, secretNamespace string
+	if pv.Spec.CSI != nil && pv.Spec.CSI.NodePublishSecretRef != nil {
+		klog.Info("secret fetched from PV:\n\t", pv.Spec.CSI.NodePublishSecretRef)
+		secretName = pv.Spec.CSI.NodePublishSecretRef.Name
+		secretNamespace = pv.Spec.CSI.NodePublishSecretRef.Namespace
+	}
+
+	secret, err := fetchSecret(secretName, secretNamespace, su)
 	if err != nil {
 		return 0, err
 	}
 
 	apiKey := string(secret.Data[constants.ApiKey])
-	bucketName := string(secret.Data["bucketName"])
+	bucketName, iamTokenURL := resolveBucketUsageParams(pv.Spec.CSI.VolumeAttributes, secret.Data, iamEP)
 
 	rcOptions := &rc.ResourceConfigurationV1Options{
 		URL: ep,
 		Authenticator: &core.IamAuthenticator{
 			ApiKey: apiKey, // pragma: allowlist secret
-			URL:    constants.IAMEP,
+			URL:    iamTokenURL,
 		},
 	}
 	resourceConfig, err := rc.NewResourceConfigurationV1(rcOptions)
@@ -354,16 +366,32 @@ func CreateK8sClient() (*kubernetes.Clientset, error) {
 	return clientset, nil
 }
 
-func fetchSecretUsingPV(volumeID string, su *DriverStatsUtils) (*v1.Secret, error) {
-	pv, err := su.GetPV(volumeID)
-	if err != nil {
-		return nil, err
+// resolveBucketUsageParams returns the bucket name and IAM token URL used to query bucket usage.
+// PV volumeAttributes take precedence over the secret, matching NodePublishVolume. A driver-created
+// (temp) bucket exists only in the PV. If no iamEndpoint is provided in PV or secret, defaultIAMEndpoint
+// (from the IAM_ENDPOINT env var) is used, falling back to constants.PrivateIAMEndpoint.
+func resolveBucketUsageParams(volumeAttributes map[string]string, secretData map[string][]byte, defaultIAMEndpoint string) (bucketName, iamTokenURL string) {
+	bucketName = volumeAttributes["bucketName"]
+	if bucketName == "" {
+		bucketName = string(secretData["bucketName"])
 	}
-	klog.Info("secret fetched from PV:\n\t", pv.Spec.CSI.NodePublishSecretRef)
 
-	secretName := pv.Spec.CSI.NodePublishSecretRef.Name
-	secretNamespace := pv.Spec.CSI.NodePublishSecretRef.Namespace
+	iamEndpoint := volumeAttributes["iamEndpoint"]
+	if iamEndpoint == "" {
+		iamEndpoint = string(secretData["iamEndpoint"])
+	}
+	if iamEndpoint == "" {
+		iamEndpoint = defaultIAMEndpoint
+	}
+	if iamEndpoint == "" {
+		iamEndpoint = constants.PrivateIAMEndpoint
+	}
 
+	iamTokenURL = strings.TrimSuffix(iamEndpoint, "/") + "/identity/token"
+	return bucketName, iamTokenURL
+}
+
+func fetchSecret(secretName, secretNamespace string, su *DriverStatsUtils) (*v1.Secret, error) {
 	if secretName == "" {
 		return nil, fmt.Errorf("secret details not found in the PV, could not fetch the secret")
 	}
@@ -379,7 +407,7 @@ func fetchSecretUsingPV(volumeID string, su *DriverStatsUtils) (*v1.Secret, erro
 	}
 
 	if secret == nil {
-		return nil, fmt.Errorf("secret not found with name: %v", secretNamespace)
+		return nil, fmt.Errorf("secret not found with name: %s in namespace: %s", secretName, secretNamespace)
 	}
 
 	klog.Info("secret details found. secretName: ", secret.Name)

@@ -127,70 +127,74 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	if accessMode == csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY {
 		readOnly = true
 	}
-	attrib := req.GetVolumeContext()
+	volumeAttributes := req.GetVolumeContext()
 	mountFlags := req.GetVolumeCapability().GetMount().GetMountFlags()
-	klog.V(2).Infof("-NodePublishVolume-: targetPath: %v\ndeviceID: %v\nreadonly: %v\nvolumeId: %v\nattributes: %v\nmountFlags: %v\n",
-		targetPath, deviceID, readOnly, volumeID, attrib, mountFlags)
+	klog.V(2).Infof("-NodePublishVolume-: targetPath: %v\ndeviceID: %v\nreadonly: %v\nvolumeId: %v\nvolumeAttributes: %v\nmountFlags: %v\n",
+		targetPath, deviceID, readOnly, volumeID, volumeAttributes, mountFlags)
 
-	secretMap := req.GetSecrets()
-	klog.V(2).Infof("-NodePublishVolume-: length of req.GetSecrets() length: %v", len(secretMap))
-	secretMapCopy := make(map[string]string)
-	for k, v := range secretMap {
+	secrets := req.GetSecrets()
+	klog.V(2).Infof("-NodePublishVolume-: length of req.GetSecrets() length: %v", len(secrets))
+	secretsMasked := make(map[string]string)
+	for k, v := range secrets {
 		if k == constants.AccessKey || k == constants.SecretKey || k == constants.ApiKey || k == constants.KpRootKeyCRN || k == constants.ServiceId || k == constants.ResourceConfigApiKey {
-			secretMapCopy[k] = "xxxxxxx"
+			secretsMasked[k] = "xxxxxxx"
 			continue
 		}
-		secretMapCopy[k] = v
+		secretsMasked[k] = v
 	}
-	klog.V(2).Infof("-NodePublishVolume-: secretMap: %v", secretMapCopy)
+	klog.V(2).Infof("-NodePublishVolume-: secrets: %v", secretsMasked)
 
-	if len(secretMap["cosEndpoint"]) == 0 {
-		secretMap["cosEndpoint"] = attrib["cosEndpoint"]
-	}
-
-	if len(secretMap["locationConstraint"]) == 0 {
-		secretMap["locationConstraint"] = attrib["locationConstraint"]
+	// volumeParams holds the resolved configuration (from PV volumeAttributes, Secret, and driver defaults)
+	volumeParams := make(map[string]string)
+	for k, v := range secrets {
+		volumeParams[k] = v
 	}
 
-	if len(secretMap["cosEndpoint"]) == 0 {
+	if cosEndpoint := volumeAttributes["cosEndpoint"]; cosEndpoint != "" {
+		volumeParams["cosEndpoint"] = cosEndpoint
+	}
+	if volumeParams["cosEndpoint"] == "" {
 		return nil, status.Error(codes.InvalidArgument, "S3 Service endpoint not provided")
 	}
 
-	if len(secretMap["iamEndpoint"]) == 0 {
-		secretMap["iamEndpoint"] = ns.iamEndpoint
+	if locationConstraint := volumeAttributes["locationConstraint"]; locationConstraint != "" {
+		volumeParams["locationConstraint"] = locationConstraint
 	}
 
-	// Validate user-provided bucketName or fetch and validate temp bucket from PV.
-	if secretMap["bucketName"] != "" {
-		if err := validation.ValidateBucketName(secretMap["bucketName"]); err != nil {
-			klog.Errorf("Invalid bucketName in secret: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q in secret: %v", secretMap["bucketName"], err))
-		}
-	} else {
-		tempBucketName, err := ns.Stats.GetBucketNameFromPV(volumeID)
-		if err != nil {
-			klog.Errorf("Unable to fetch pv %v", err)
-			return nil, status.Error(codes.Internal, err.Error())
-		}
-
-		if tempBucketName == "" {
-			klog.Errorf("Unable to fetch bucket name from pv")
-			return nil, status.Error(codes.Internal, "unable to fetch bucket name from pv")
-		}
-
-		if err := validation.ValidateBucketName(tempBucketName); err != nil {
-			klog.Errorf("Invalid bucketName from PV: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q from PV: %v", tempBucketName, err))
-		}
-
-		secretMap["bucketName"] = tempBucketName
+	if iamEndpoint := volumeAttributes["iamEndpoint"]; iamEndpoint != "" {
+		volumeParams["iamEndpoint"] = iamEndpoint
+	}
+	if volumeParams["iamEndpoint"] == "" {
+		volumeParams["iamEndpoint"] = ns.iamEndpoint
 	}
 
-	if objectPath := secretMap["objectPath"]; objectPath != "" {
+	if bucketName := volumeAttributes["bucketName"]; bucketName != "" {
+		volumeParams["bucketName"] = bucketName
+	}
+	if volumeParams["bucketName"] == "" {
+		return nil, status.Error(codes.InvalidArgument, "Bucket name not provided")
+	}
+	if err := validation.ValidateBucketName(volumeParams["bucketName"]); err != nil {
+		klog.Errorf("Invalid bucketName: %v", err)
+		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", volumeParams["bucketName"], err))
+	}
+
+	if objectPath := volumeAttributes["objectPath"]; objectPath != "" {
+		volumeParams["objectPath"] = objectPath
+	}
+	if objectPath := volumeParams["objectPath"]; objectPath != "" {
 		if err := validation.ValidateObjectPath(objectPath); err != nil {
-			klog.Errorf("Invalid objectPath in secret: %v", err)
-			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath in secret: %v", err))
+			klog.Errorf("Invalid objectPath: %v", err)
+			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath: %v", err))
 		}
+	}
+
+	if client := volumeAttributes["client"]; client != "" {
+		volumeParams["client"] = client
+	}
+
+	if mounterType := volumeAttributes["mounter"]; mounterType != "" {
+		volumeParams["mounter"] = mounterType
 	}
 
 	var defaultParamsMap = map[string]string{
@@ -198,8 +202,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 	}
 
 	mounterObj := ns.Mounter.NewMounter(mounter.MounterParams{
-		Attrib:           attrib,
-		SecretMap:        secretMap,
+		SecretMap:        volumeParams,
 		MountFlags:       mountFlags,
 		KnownS3FSOptions: ns.KnownS3FSOptions,
 		DefaultMOMap:     defaultParamsMap,
@@ -213,7 +216,7 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 		return nil, err
 	}
 
-	klog.Infof("s3: bucket %s successfully mounted to %s", secretMap["bucketName"], targetPath)
+	klog.Infof("s3: bucket %s successfully mounted to %s", volumeParams["bucketName"], targetPath)
 	return &csi.NodePublishVolumeResponse{}, nil
 }
 
@@ -237,7 +240,7 @@ func (ns *nodeServer) NodeUnpublishVolume(_ context.Context, req *csi.NodeUnpubl
 	}
 
 	mounterObj := ns.Mounter.NewMounter(mounter.MounterParams{
-		Attrib: attrib,
+		SecretMap: attrib,
 	})
 
 	klog.Info("-NodeUnpublishVolume-: Unmount")
