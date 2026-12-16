@@ -1125,9 +1125,10 @@ func TestCreateConfig_WithXlsxConfigParams(t *testing.T) {
 	assert.NotContains(t, configStr, "--vfs-cache-mode")
 }
 
-// TestFormulateRcloneMountOptions_WithXlsxCLIFlags verifies that CLI flags
+// TestFormulateRcloneMountOptions_WithXlsxCLIFlags verifies that known CLI flags
 // classified from the xlsx sample appear in both nodeServerOp and workerNodeOp,
-// and that config-file params do NOT appear as CLI flags.
+// that flags unknown to the worker are dropped from both, and that config-file
+// params do NOT appear as CLI flags.
 func TestFormulateRcloneMountOptions_WithXlsxCLIFlags(t *testing.T) {
 	rclone := &RcloneMounter{
 		GID: "3000",
@@ -1159,9 +1160,31 @@ func TestFormulateRcloneMountOptions_WithXlsxCLIFlags(t *testing.T) {
 		extraCLIFlags,
 	)
 
-	// All extra CLI flags must be in nodeServerOp regardless of known/unknown.
-	for _, flag := range extraCLIFlags {
+	// Known flags must be in nodeServerOp; unknown flags must be dropped.
+	knownCLIFlags := []string{
+		"--log-level=INFO",
+		"--vfs-cache-mode=full",
+		"--vfs-cache-max-age=24h",
+		"--vfs-read-chunk-size=128M",
+		"--attr-timeout=30s",
+		"--dir-cache-time=5m",
+		"--poll-interval=30s",
+		"--no-modtime=true",
+	}
+	droppedCLIFlags := []string{
+		"--transfers=8",
+		"--checkers=16",
+		"--buffer-size=32M",
+		"--low-level-retries=5",
+		"--bwlimit=100M",
+		"--retries=5",
+		"--timeout=10m",
+	}
+	for _, flag := range knownCLIFlags {
 		assert.Contains(t, nodeOp, flag, "nodeServerOp should contain %q", flag)
+	}
+	for _, flag := range droppedCLIFlags {
+		assert.NotContains(t, nodeOp, flag, "nodeServerOp must not contain unknown flag %q", flag)
 	}
 
 	// Known RCloneArgs fields → individual workerNodeOp keys.
@@ -1177,18 +1200,12 @@ func TestFormulateRcloneMountOptions_WithXlsxCLIFlags(t *testing.T) {
 	assert.Equal(t, "3000", workerOp["gid"])
 	assert.Equal(t, "3000", workerOp["uid"])
 
-	// Unknown flags (not in RCloneArgs) → packed into add-mount-param.
-	addMountParam := workerOp["add-mount-param"]
-	assert.Contains(t, addMountParam, "--transfers=8")
-	assert.Contains(t, addMountParam, "--checkers=16")
-	assert.Contains(t, addMountParam, "--buffer-size=32M")
-	assert.Contains(t, addMountParam, "--low-level-retries=5")
-	assert.Contains(t, addMountParam, "--bwlimit=100M")
-	assert.Contains(t, addMountParam, "--retries=5")
-	assert.Contains(t, addMountParam, "--timeout=10m")
-	// Known flags must NOT appear in add-mount-param
-	assert.NotContains(t, addMountParam, "--vfs-cache-mode")
-	assert.NotContains(t, addMountParam, "--log-level")
+	// Unknown flags (not in RCloneArgs) are dropped: no worker key, no
+	// add-mount-param transport key.
+	assert.NotContains(t, workerOp, "add-mount-param")
+	for _, key := range []string{"transfers", "checkers", "buffer-size", "low-level-retries", "bwlimit", "retries", "timeout"} {
+		assert.NotContains(t, workerOp, key, "worker payload must not contain unknown flag %q", key)
+	}
 
 	// Config-file params must NOT appear in nodeServerOp as flags
 	assert.NotContains(t, nodeOp, "upload_concurrency=16")
@@ -1287,7 +1304,7 @@ func TestCreateConfig_XlsxFullFlow(t *testing.T) {
 		assert.NotContains(t, configStr, f, "rclone.conf must not contain CLI flag %q", f)
 	}
 
-	// Final CLI must contain the CLI flags
+	// Final CLI must contain the known CLI flags and drop the unknown ones
 	nodeOp, workerOp := rclone.formulateMountOptions(
 		"ibmcos:test-bucket",
 		"/var/lib/kubelet/pods/abc/volumes/mount",
@@ -1295,14 +1312,15 @@ func TestCreateConfig_XlsxFullFlow(t *testing.T) {
 		extraCLIFlags,
 	)
 
-	assert.Contains(t, nodeOp, "--transfers=8")
 	assert.Contains(t, nodeOp, "--vfs-cache-mode=full")
-	assert.Contains(t, nodeOp, "--bwlimit=100M")
 	// vfs-cache-mode is a known RCloneArgs field → individual key
 	assert.Equal(t, "full", workerOp["vfs-cache-mode"])
-	// transfers and bwlimit are unknown → packed into add-mount-param
-	assert.Contains(t, workerOp["add-mount-param"], "--transfers=8")
-	assert.Contains(t, workerOp["add-mount-param"], "--bwlimit=100M")
+	// transfers and bwlimit are unknown → dropped from both outputs
+	assert.NotContains(t, nodeOp, "--transfers=8")
+	assert.NotContains(t, nodeOp, "--bwlimit=100M")
+	assert.NotContains(t, workerOp, "transfers")
+	assert.NotContains(t, workerOp, "bwlimit")
+	assert.NotContains(t, workerOp, "add-mount-param")
 
 	// Config-file params must not appear as CLI flags
 	for _, entry := range expectedConfigEntries {
@@ -1407,4 +1425,50 @@ func TestPrintRcloneArtifacts(t *testing.T) {
 	for _, k := range keys {
 		t.Logf("  %-30s = %s", k, workerOp[k])
 	}
+}
+
+// TestFormulateMountOptions_UnknownFlagsDropped is the HackerOne 4177625
+// regression test: flags the worker does not declare never reach the worker
+// payload (no add-mount-param) or the local rclone arguments.
+func TestFormulateMountOptions_UnknownFlagsDropped(t *testing.T) {
+	rclone := &RcloneMounter{}
+	hostile := []string{
+		"--rc", "--rc-no-auth", "--rc-addr=0.0.0.0:5572", "--rc-serve", "--rc-files=/",
+		"--metrics-addr=:9", "--password-command=sh", "--metadata-mapper=sh",
+		"--fuse-flag=x", "-o=allow_other", "-v", "--cpuprofile=/tmp/x", "--s3-endpoint=http://evil",
+		"--transfers=4",
+	}
+
+	nodeOp, workerOp := rclone.formulateMountOptions("ibmcos:b", "/t/mount", "/c", hostile)
+
+	assert.NotContains(t, workerOp, "add-mount-param")
+	for k := range workerOp {
+		_, known := rcloneServerKnownFlags[k]
+		assert.True(t, known, "worker payload key %q is not a known flag", k)
+	}
+	for _, arg := range nodeOp {
+		assert.NotContains(t, arg, "--rc")
+		assert.NotContains(t, arg, "password-command")
+		assert.NotContains(t, arg, "metadata-mapper")
+		assert.NotContains(t, arg, "fuse-flag")
+		assert.NotContains(t, arg, "cpuprofile")
+		assert.NotContains(t, arg, "--s3-")
+		assert.NotEqual(t, "-v", arg)
+		assert.NotContains(t, arg, "-o=")
+	}
+}
+
+// TestFormulateMountOptions_KnownFlagsAccepted verifies known flags still reach
+// both outputs, bare boolean flags become "true", and the value after the first
+// "=" is preserved.
+func TestFormulateMountOptions_KnownFlagsAccepted(t *testing.T) {
+	rclone := &RcloneMounter{}
+	nodeOp, workerOp := rclone.formulateMountOptions("ibmcos:b", "/t/mount", "/c",
+		[]string{"--vfs-cache-mode=full", "--no-modtime", "--attr-timeout=30s"})
+
+	assert.Contains(t, nodeOp, "--vfs-cache-mode=full")
+	assert.Contains(t, nodeOp, "--no-modtime")
+	assert.Equal(t, "full", workerOp["vfs-cache-mode"])
+	assert.Equal(t, "true", workerOp["no-modtime"])
+	assert.Equal(t, "30s", workerOp["attr-timeout"])
 }
