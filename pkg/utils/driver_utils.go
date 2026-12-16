@@ -407,7 +407,7 @@ func fetchSecret(secretName, secretNamespace string, su *DriverStatsUtils) (*v1.
 	}
 
 	if secret == nil {
-		return nil, fmt.Errorf("secret not found with name: %s", secretName)
+		return nil, fmt.Errorf("secret not found with name: %s in namespace: %s", secretName, secretNamespace)
 	}
 
 	klog.Info("secret details found. secretName: ", secret.Name)
