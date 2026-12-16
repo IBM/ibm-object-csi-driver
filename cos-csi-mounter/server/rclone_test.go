@@ -238,3 +238,51 @@ func TestRCloneParse_StillRejectsUnknownKeys(t *testing.T) {
 		assert.Error(t, strictDecodeForUnknownFields(json.RawMessage(body), &args), body)
 	}
 }
+
+func TestRCloneValidate_DriverOwnedParamValidation(t *testing.T) {
+	origRead := ReadConfigFile
+	defer func() { ReadConfigFile = origRead }()
+	ReadConfigFile = func(path string) ([]byte, error) {
+		return []byte("[ibmcos]\ntype = s3\n"), nil
+	}
+
+	FileExists = func(path string) (bool, error) {
+		return true, nil
+	}
+
+	// Valid log-file
+	args := RCloneArgs{LogFile: "/var/log/rclone.log"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// Invalid log-file
+	args = RCloneArgs{LogFile: "/etc/cron.d/evil"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid UID / GID
+	args = RCloneArgs{UID: "1000", GID: "2000"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// Invalid UID / GID (non-numeric / negative)
+	args = RCloneArgs{UID: "abc"}
+	assert.Error(t, args.Validate(testTargetPath))
+	args = RCloneArgs{GID: "-1"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid ConfigPath
+	args = RCloneArgs{ConfigPath: "/var/lib/coscsi-config/abc123/rclone.conf"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// Invalid ConfigPath (outside authorized directory or bad filename)
+	args = RCloneArgs{ConfigPath: "/etc/rclone.conf"}
+	assert.Error(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ConfigPath: "/var/lib/coscsi-config/abc123/evil.sh"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid and invalid ReadOnly
+	args = RCloneArgs{ReadOnly: "true"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ReadOnly: "false"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ReadOnly: "invalid"}
+	assert.Error(t, args.Validate(testTargetPath))
+}

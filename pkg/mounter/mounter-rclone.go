@@ -132,7 +132,8 @@ var rcloneServerKnownFlags = map[string]struct{}{
 }
 
 // rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
-// being specified in secret mountOptions (e.g., to prevent backend hijacking or credential tampering).
+// being specified in secret mountOptions (e.g., to prevent backend hijacking, credential tampering,
+// or overriding driver-owned mount parameters).
 var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"type":                     {},
 	"provider":                 {},
@@ -147,6 +148,19 @@ var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"v2_auth":                  {},
 	"auth_type":                {},
 	"client":                   {},
+	"config":                   {},
+	"log_file":                 {},
+	"log-file":                 {},
+	"read_only":                {},
+	"read-only":                {},
+	"uid":                      {},
+	"gid":                      {},
+	"daemon":                   {},
+	"allow_other":              {},
+	"allow-other":              {},
+	"allow_root":               {},
+	"allow-root":               {},
+	"umask":                    {},
 }
 
 type RcloneMounterParams struct {

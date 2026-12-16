@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
@@ -177,7 +179,19 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		}
 	}
 
-	// Check if rclone config file exists or not
+	// Check if rclone config file exists and is in the authorized directory
+	if args.ConfigPath != "" {
+		cleanConfig := filepath.Clean(args.ConfigPath)
+		if !strings.HasPrefix(cleanConfig, "/var/lib/coscsi-config/") && !strings.HasPrefix(cleanConfig, "/var/data/coscsi-config/") {
+			logger.Error("invalid config path location", zap.String("config", args.ConfigPath))
+			return fmt.Errorf("invalid config path %q; must reside under /var/lib/coscsi-config/ or /var/data/coscsi-config/", args.ConfigPath)
+		}
+		if !strings.HasSuffix(cleanConfig, "/rclone.conf") {
+			logger.Error("invalid config file name", zap.String("config", args.ConfigPath))
+			return fmt.Errorf("invalid config file %q; must end with /rclone.conf", args.ConfigPath)
+		}
+	}
+
 	if exists, err := FileExists(args.ConfigPath); err != nil {
 		logger.Error("error checking rclone config file existence")
 		return fmt.Errorf("error checking rclone config file existence")
@@ -196,6 +210,28 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		if isBool := isBoolString(args.Daemon); !isBool {
 			logger.Error("cannot convert value of daemon into boolean", zap.Any("daemon", args.Daemon))
 			return fmt.Errorf("cannot convert value of daemon into boolean: %v", args.Daemon)
+		}
+	}
+
+	// Check if log-file is the authorized driver log file path
+	if args.LogFile != "" && args.LogFile != "/var/log/rclone.log" {
+		logger.Error("invalid log-file parameter", zap.String("log-file", args.LogFile))
+		return fmt.Errorf("invalid log-file %q; only '/var/log/rclone.log' is permitted", args.LogFile)
+	}
+
+	// Check if uid is valid numeric string
+	if args.UID != "" {
+		if _, err := strconv.ParseUint(args.UID, 10, 32); err != nil {
+			logger.Error("cannot convert value of uid into unsigned integer", zap.String("uid", args.UID))
+			return fmt.Errorf("cannot convert value of uid into unsigned integer: %v", args.UID)
+		}
+	}
+
+	// Check if gid is valid numeric string
+	if args.GID != "" {
+		if _, err := strconv.ParseUint(args.GID, 10, 32); err != nil {
+			logger.Error("cannot convert value of gid into unsigned integer", zap.String("gid", args.GID))
+			return fmt.Errorf("cannot convert value of gid into unsigned integer: %v", args.GID)
 		}
 	}
 
