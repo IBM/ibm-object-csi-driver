@@ -150,52 +150,43 @@ func (ns *nodeServer) NodePublishVolume(_ context.Context, req *csi.NodePublishV
 		volumeParams[k] = v
 	}
 
-	cosEndpoint := volumeAttributes["cosEndpoint"]
-	if cosEndpoint == "" {
-		cosEndpoint = secrets["cosEndpoint"]
+	if cosEndpoint := volumeAttributes["cosEndpoint"]; cosEndpoint != "" {
+		volumeParams["cosEndpoint"] = cosEndpoint
 	}
-	if cosEndpoint == "" {
+	if volumeParams["cosEndpoint"] == "" {
 		return nil, status.Error(codes.InvalidArgument, "S3 Service endpoint not provided")
 	}
-	volumeParams["cosEndpoint"] = cosEndpoint
 
 	if locationConstraint := volumeAttributes["locationConstraint"]; locationConstraint != "" {
 		volumeParams["locationConstraint"] = locationConstraint
 	}
 
-	iamEndpoint := volumeAttributes["iamEndpoint"]
-	if iamEndpoint == "" {
-		iamEndpoint = secrets["iamEndpoint"]
+	if iamEndpoint := volumeAttributes["iamEndpoint"]; iamEndpoint != "" {
+		volumeParams["iamEndpoint"] = iamEndpoint
 	}
-	if iamEndpoint == "" {
-		iamEndpoint = ns.iamEndpoint
+	if volumeParams["iamEndpoint"] == "" {
+		volumeParams["iamEndpoint"] = ns.iamEndpoint
 	}
-	volumeParams["iamEndpoint"] = iamEndpoint
 
-	bucketName := volumeAttributes["bucketName"]
-	if bucketName == "" {
-		bucketName = secrets["bucketName"]
+	if bucketName := volumeAttributes["bucketName"]; bucketName != "" {
+		volumeParams["bucketName"] = bucketName
 	}
-	if bucketName == "" {
+	if volumeParams["bucketName"] == "" {
 		return nil, status.Error(codes.InvalidArgument, "Bucket name not provided")
 	}
-
-	if err := validation.ValidateBucketName(bucketName); err != nil {
+	if err := validation.ValidateBucketName(volumeParams["bucketName"]); err != nil {
 		klog.Errorf("Invalid bucketName: %v", err)
-		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", bucketName, err))
+		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid bucketName %q: %v", volumeParams["bucketName"], err))
 	}
-	volumeParams["bucketName"] = bucketName
 
-	objectPath := volumeAttributes["objectPath"]
-	if objectPath == "" {
-		objectPath = secrets["objectPath"]
+	if objectPath := volumeAttributes["objectPath"]; objectPath != "" {
+		volumeParams["objectPath"] = objectPath
 	}
-	if objectPath != "" {
+	if objectPath := volumeParams["objectPath"]; objectPath != "" {
 		if err := validation.ValidateObjectPath(objectPath); err != nil {
 			klog.Errorf("Invalid objectPath: %v", err)
 			return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("invalid objectPath: %v", err))
 		}
-		volumeParams["objectPath"] = objectPath
 	}
 
 	if client := volumeAttributes["client"]; client != "" {
