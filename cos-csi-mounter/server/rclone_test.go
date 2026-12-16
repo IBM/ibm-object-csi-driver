@@ -51,7 +51,6 @@ func TestRCloneValidate_PathValidatorFailed(t *testing.T) {
 func TestRCloneValidate_InvalidS3FSParamValues(t *testing.T) {
 	fields := []string{
 		"AllowOther",
-		"AllowRoot",
 		"AsyncRead",
 		"Daemon",
 		"DirectIO",
@@ -90,6 +89,17 @@ func TestRCloneValidate_PasswordFileNotFound(t *testing.T) {
 	err := args.Validate(testTargetPath)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "rclone config file not found")
+}
+
+func TestRClonePopulateArgsSlice_MaxConnections(t *testing.T) {
+	args := RCloneArgs{
+		MaxConnections: "20",
+	}
+
+	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
+	assert.NoError(t, err)
+	expectedVal := []string{"mount", testBucket, testTargetPath, "--max-connections=20"}
+	assert.Equal(t, expectedVal, resp)
 }
 
 // --- No free-form pass-through (HackerOne 4177625) ---
@@ -161,4 +171,70 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 	err = validateRcloneConfigFile("/fake/rclone.conf")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "expected exactly 1 'type = s3' entry")
+}
+
+// The worker must declare a typed field for every flag the driver may send.
+// This is the driver's rcloneServerKnownFlags set (pkg/mounter/mounter-rclone.go)
+// plus the flags the driver sets itself in formulateMountOptions. A flag missing
+// here would make the strict decoder reject the whole mount request.
+func TestRCloneArgs_DeclaresEveryDriverFlag(t *testing.T) {
+	driverFlags := []string{
+		// set by the driver only, never accepted from a Secret's mountOptions
+		"allow-other", "config", "daemon", "gid", "log-file", "read-only", "uid",
+		// VFS cache and read/write behavior
+		"vfs-cache-mode", "vfs-cache-max-age", "vfs-cache-max-size", "vfs-cache-min-free-space",
+		"vfs-cache-poll-interval", "vfs-write-back", "vfs-write-wait", "vfs-read-wait", "vfs-read-ahead",
+		"vfs-read-chunk-size", "vfs-read-chunk-size-limit", "vfs-read-chunk-streams", "vfs-refresh",
+		"vfs-fast-fingerprint", "vfs-case-insensitive", "vfs-block-norm-dupes", "vfs-used-is-size",
+		"vfs-disk-space-total-size", "vfs-handle-caching", "dir-cache-time", "poll-interval",
+		"no-modtime", "no-checksum", "no-seek",
+		// FUSE / mount behavior
+		"attr-timeout", "async-read", "write-back-cache", "direct-io", "max-read-ahead",
+		"default-permissions", "mount-case-insensitive", "daemon-timeout", "daemon-wait",
+		// Performance and transfers
+		"transfers", "checkers", "buffer-size", "max-buffer-memory", "multi-thread-cutoff",
+		"multi-thread-streams", "multi-thread-chunk-size", "multi-thread-write-buffer-size", "use-mmap",
+		"bwlimit", "bwlimit-file", "tpslimit", "tpslimit-burst", "max-connections",
+		// Timeouts and retries
+		"timeout", "contimeout", "expect-continue-timeout", "retries", "low-level-retries", "retries-sleep",
+		// Logging verbosity
+		"log-level", "use-json-log",
+		// Listing / HTTP behavior
+		"fast-list", "use-server-modtime", "no-gzip-encoding", "disable-http2",
+		"disable-http-keep-alives", "no-unicode-normalization",
+	}
+	fields := jsonFieldNames(RCloneArgs{})
+	for _, f := range driverFlags {
+		assert.Contains(t, fields, f, "RCloneArgs has no field for %s", f)
+	}
+	assert.Len(t, fields, len(driverFlags), "RCloneArgs has a field the driver never sends")
+}
+
+func TestRClonePopulateArgsSlice_NewFlags(t *testing.T) {
+	args := RCloneArgs{
+		Transfers: "8", Checkers: "16", BufferSize: "32M", Timeout: "10m", ContTimeout: "2m",
+		Retries: "5", LowLevelRetries: "5", BwLimit: "100M", FastList: "true", MaxConnections: "20",
+	}
+	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"mount", testBucket, testTargetPath}, resp[:3])
+	assert.ElementsMatch(t, []string{
+		"--transfers=8", "--checkers=16", "--buffer-size=32M", "--timeout=10m", "--contimeout=2m",
+		"--retries=5", "--low-level-retries=5", "--bwlimit=100M", "--fast-list=true", "--max-connections=20",
+	}, resp[3:])
+}
+
+// The worker still has no free-form key.
+func TestRCloneParse_StillRejectsUnknownKeys(t *testing.T) {
+	for _, body := range []string{
+		`{"transfers":"4","rc":"true"}`,
+		`{"timeout":"5m","add-mount-param":"--rc"}`,
+		`{"s3-endpoint":"http://evil"}`,
+		`{"password-command":"sh"}`,
+		`{"fuse-flag":"x"}`,
+		`{"cache-dir":"/"}`,
+	} {
+		var args RCloneArgs
+		assert.Error(t, strictDecodeForUnknownFields(json.RawMessage(body), &args), body)
+	}
 }
