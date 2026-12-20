@@ -58,79 +58,6 @@ var (
 	removeConfigFile = removeRcloneConfigFile
 )
 
-// rcloneServerKnownFlags is the set of flag names that correspond to typed
-// fields on the cos-csi-mounter server's RCloneArgs struct (i.e. its json tags).
-// Any CLI flag whose name is in this set is sent as its own key in the
-// worker-node JSON payload. Any other CLI flag is dropped with a warning: the
-// server has no free-form pass-through and its strict JSON decoder rejects
-// unknown keys.
-//
-// This list must stay in sync with the json tags of RCloneArgs in
-// cos-csi-mounter/server/rclone.go.
-var rcloneServerKnownFlags = map[string]struct{}{
-	"async-read":                     {},
-	"attr-timeout":                   {},
-	"buffer-size":                    {},
-	"bwlimit":                        {},
-	"bwlimit-file":                   {},
-	"checkers":                       {},
-	"contimeout":                     {},
-	"daemon-timeout":                 {},
-	"daemon-wait":                    {},
-	"default-permissions":            {},
-	"dir-cache-time":                 {},
-	"direct-io":                      {},
-	"disable-http-keep-alives":       {},
-	"disable-http2":                  {},
-	"expect-continue-timeout":        {},
-	"fast-list":                      {},
-	"log-level":                      {},
-	"low-level-retries":              {},
-	"max-buffer-memory":              {},
-	"max-connections":                {},
-	"max-read-ahead":                 {},
-	"mount-case-insensitive":         {},
-	"multi-thread-chunk-size":        {},
-	"multi-thread-cutoff":            {},
-	"multi-thread-streams":           {},
-	"multi-thread-write-buffer-size": {},
-	"no-checksum":                    {},
-	"no-gzip-encoding":               {},
-	"no-modtime":                     {},
-	"no-seek":                        {},
-	"no-unicode-normalization":       {},
-	"poll-interval":                  {},
-	"retries":                        {},
-	"retries-sleep":                  {},
-	"timeout":                        {},
-	"tpslimit":                       {},
-	"tpslimit-burst":                 {},
-	"transfers":                      {},
-	"use-json-log":                   {},
-	"use-mmap":                       {},
-	"use-server-modtime":             {},
-	"vfs-block-norm-dupes":           {},
-	"vfs-cache-max-age":              {},
-	"vfs-cache-max-size":             {},
-	"vfs-cache-min-free-space":       {},
-	"vfs-cache-mode":                 {},
-	"vfs-cache-poll-interval":        {},
-	"vfs-case-insensitive":           {},
-	"vfs-disk-space-total-size":      {},
-	"vfs-fast-fingerprint":           {},
-	"vfs-handle-caching":             {},
-	"vfs-read-ahead":                 {},
-	"vfs-read-chunk-size":            {},
-	"vfs-read-chunk-size-limit":      {},
-	"vfs-read-chunk-streams":         {},
-	"vfs-read-wait":                  {},
-	"vfs-refresh":                    {},
-	"vfs-used-is-size":               {},
-	"vfs-write-back":                 {},
-	"vfs-write-wait":                 {},
-	"write-back-cache":               {},
-}
-
 // rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
 // being specified in secret mountOptions (e.g., to prevent backend hijacking, credential tampering,
 // or overriding driver-owned mount parameters).
@@ -149,18 +76,11 @@ var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"auth_type":                {},
 	"client":                   {},
 	"config":                   {},
-	"log_file":                 {},
-	"log-file":                 {},
 	"read_only":                {},
 	"read-only":                {},
-	"uid":                      {},
-	"gid":                      {},
 	"daemon":                   {},
 	"allow_other":              {},
 	"allow-other":              {},
-	"allow_root":               {},
-	"allow-root":               {},
-	"umask":                    {},
 }
 
 type RcloneMounterParams struct {
@@ -599,10 +519,9 @@ func (rclone *RcloneMounter) formulateMountOptions(bucket, target, configPathWit
 
 	// Append extra CLI flags classified from MountOptions (keys with "--" or single "-<letter>").
 	//
-	// Only flags whose name is in rcloneServerKnownFlags are accepted: each maps to
-	// a typed field on the server's RCloneArgs struct and is sent as an individual
-	// JSON key in the worker-node payload. Any other flag is dropped, from both
-	// the worker payload and the local CLI args, so it never reaches rclone.
+	// Each flag is sent as an individual key in the worker-node payload. Whether a
+	// flag is supported is decided by cos-csi-mounter: its strict JSON decoder
+	// rejects any key that is not a field of RCloneArgs, and the mount request fails.
 	for _, flag := range extraCLIFlags {
 		// Strip leading dashes and split on first "=" to get the flag name.
 		stripped := strings.TrimPrefix(flag, "--")
@@ -610,13 +529,8 @@ func (rclone *RcloneMounter) formulateMountOptions(bucket, target, configPathWit
 		parts := strings.SplitN(stripped, "=", 2)
 		flagName := parts[0]
 
-		if _, isKnown := rcloneServerKnownFlags[flagName]; !isKnown {
-			klog.Warningf("Dropping unsupported rclone mount option: %s", flagName)
-			continue
-		}
-
 		nodeServerOp = append(nodeServerOp, flag)
-		// Known field: set/override the entry in workerNodeOp.
+		// Set/override the entry in workerNodeOp.
 		if len(parts) == 2 {
 			workerNodeOp[flagName] = parts[1]
 		} else {

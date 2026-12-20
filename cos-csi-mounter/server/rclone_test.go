@@ -180,14 +180,16 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 func TestRCloneArgs_DeclaresEveryDriverFlag(t *testing.T) {
 	driverFlags := []string{
 		// set by the driver only, never accepted from a Secret's mountOptions
-		"allow-other", "config", "daemon", "gid", "log-file", "read-only", "uid",
+		"allow-other", "config", "daemon", "gid", "read-only", "uid",
+		"log-file",   // user-settable, not validated
+		"allow-root", // user-settable, boolean-validated
 		// VFS cache and read/write behavior
 		"vfs-cache-mode", "vfs-cache-max-age", "vfs-cache-max-size", "vfs-cache-min-free-space",
 		"vfs-cache-poll-interval", "vfs-write-back", "vfs-write-wait", "vfs-read-wait", "vfs-read-ahead",
 		"vfs-read-chunk-size", "vfs-read-chunk-size-limit", "vfs-read-chunk-streams", "vfs-refresh",
 		"vfs-fast-fingerprint", "vfs-case-insensitive", "vfs-block-norm-dupes", "vfs-used-is-size",
 		"vfs-disk-space-total-size", "vfs-handle-caching", "dir-cache-time", "poll-interval",
-		"no-modtime", "no-checksum", "no-seek",
+		"no-modtime", "no-checksum", "no-seek", "umask",
 		// FUSE / mount behavior
 		"attr-timeout", "async-read", "write-back-cache", "direct-io", "max-read-ahead",
 		"default-permissions", "mount-case-insensitive", "daemon-timeout", "daemon-wait",
@@ -250,12 +252,16 @@ func TestRCloneValidate_DriverOwnedParamValidation(t *testing.T) {
 		return true, nil
 	}
 
-	// Valid log-file
+	// log-file is not validated: any path is accepted
 	args := RCloneArgs{LogFile: "/var/log/rclone.log"}
 	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{LogFile: "/tmp/custom/rclone.log"}
+	assert.NoError(t, args.Validate(testTargetPath))
 
-	// Invalid log-file
-	args = RCloneArgs{LogFile: "/etc/cron.d/evil"}
+	// allow-root must be a boolean
+	args = RCloneArgs{AllowRoot: "true"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{AllowRoot: "invalid-value"}
 	assert.Error(t, args.Validate(testTargetPath))
 
 	// Valid UID / GID

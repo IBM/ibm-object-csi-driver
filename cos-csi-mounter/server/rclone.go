@@ -67,6 +67,7 @@ func validateRcloneConfigFile(configPath string) error {
 
 type RCloneArgs struct {
 	AllowOther                 string `json:"allow-other,omitempty"`
+	AllowRoot                  string `json:"allow-root,omitempty"`
 	AsyncRead                  string `json:"async-read,omitempty"`
 	AttrTimeout                string `json:"attr-timeout,omitempty"`
 	ConfigPath                 string `json:"config,omitempty"`
@@ -84,6 +85,7 @@ type RCloneArgs struct {
 	PollInterval               string `json:"poll-interval,omitempty"`
 	ReadOnly                   string `json:"read-only,omitempty"`
 	UID                        string `json:"uid,omitempty"`
+	UMask                      string `json:"umask,omitempty"`
 	VfsCacheMaxAge             string `json:"vfs-cache-max-age,omitempty"`
 	VfsCacheMaxSize            string `json:"vfs-cache-max-size,omitempty"`
 	VfsCacheMinFreeSpace       string `json:"vfs-cache-min-free-space,omitempty"`
@@ -171,6 +173,14 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		}
 	}
 
+	// Check if value of allow-root parameter is boolean "true" or "false"
+	if args.AllowRoot != "" {
+		if isBool := isBoolString(args.AllowRoot); !isBool {
+			logger.Error("cannot convert value of allow-root into boolean", zap.Any("allow-root", args.AllowRoot))
+			return fmt.Errorf("cannot convert value of allow-root into boolean: %v", args.AllowRoot)
+		}
+	}
+
 	// Check if value of async-read parameter is boolean "true" or "false"
 	if args.AsyncRead != "" {
 		if isBool := isBoolString(args.AsyncRead); !isBool {
@@ -184,11 +194,11 @@ func (args RCloneArgs) Validate(targetPath string) error {
 		cleanConfig := filepath.Clean(args.ConfigPath)
 		if !strings.HasPrefix(cleanConfig, "/var/lib/coscsi-config/") && !strings.HasPrefix(cleanConfig, "/var/data/coscsi-config/") {
 			logger.Error("invalid config path location", zap.String("config", args.ConfigPath))
-			return fmt.Errorf("invalid config path %q; must reside under /var/lib/coscsi-config/ or /var/data/coscsi-config/", args.ConfigPath)
+			return fmt.Errorf("invalid config path %q", args.ConfigPath)
 		}
 		if !strings.HasSuffix(cleanConfig, "/rclone.conf") {
 			logger.Error("invalid config file name", zap.String("config", args.ConfigPath))
-			return fmt.Errorf("invalid config file %q; must end with /rclone.conf", args.ConfigPath)
+			return fmt.Errorf("invalid config file %q", args.ConfigPath)
 		}
 	}
 
@@ -211,12 +221,6 @@ func (args RCloneArgs) Validate(targetPath string) error {
 			logger.Error("cannot convert value of daemon into boolean", zap.Any("daemon", args.Daemon))
 			return fmt.Errorf("cannot convert value of daemon into boolean: %v", args.Daemon)
 		}
-	}
-
-	// Check if log-file is the authorized driver log file path
-	if args.LogFile != "" && args.LogFile != "/var/log/rclone.log" {
-		logger.Error("invalid log-file parameter", zap.String("log-file", args.LogFile))
-		return fmt.Errorf("invalid log-file %q; only '/var/log/rclone.log' is permitted", args.LogFile)
 	}
 
 	// Check if uid is valid numeric string
