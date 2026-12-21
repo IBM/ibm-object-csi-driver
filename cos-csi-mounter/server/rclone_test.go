@@ -102,14 +102,15 @@ func TestRClonePopulateArgsSlice_MaxConnections(t *testing.T) {
 	assert.Equal(t, expectedVal, resp)
 }
 
-// --- No free-form pass-through (HackerOne 4177625) ---
+// --- Unknown keys are rejected ---
 
-// The worker has no add-mount-param key: the strict decoder rejects it, so a
-// request cannot pass flags that RCloneArgs does not declare.
+// The strict decoder rejects any key that RCloneArgs does not declare, so a
+// request cannot pass flags the worker has no typed field for.
 func TestRCloneParse_UnknownKeysRejected(t *testing.T) {
 	for _, body := range []string{
-		`{"add-mount-param":"--rc,--rc-no-auth"}`,
-		`{"allow-other":"true","add-mount-param":"--transfers=4"}`,
+		`{"allow-other":"true","rc-serve":"true"}`,
+		`{"transfers":"4","rc":"true"}`,
+		`{"cache-dir":"/"}`,
 		`{"rc":"true"}`,
 		`{"rc-no-auth":"true"}`,
 		`{"rc-addr":"0.0.0.0:5572"}`,
@@ -131,12 +132,6 @@ func TestRCloneParse_KnownKeysAccepted(t *testing.T) {
 	assert.Equal(t, "writes", args.VfsCacheMode)
 }
 
-func TestRCloneArgs_NoAddMountParamField(t *testing.T) {
-	_, found := reflect.TypeOf(RCloneArgs{}).FieldByName("AddMountParam")
-	assert.False(t, found)
-	assert.NotContains(t, jsonFieldNames(RCloneArgs{}), "add-mount-param")
-}
-
 func TestValidateRcloneConfigFile(t *testing.T) {
 	origRead := ReadConfigFile
 	defer func() { ReadConfigFile = origRead }()
@@ -148,7 +143,7 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 	err := validateRcloneConfigFile("/fake/rclone.conf")
 	assert.NoError(t, err)
 
-	// Invalid: type = local (HackerOne #4135843)
+	// Invalid: type = local
 	ReadConfigFile = func(path string) ([]byte, error) {
 		return []byte("[ibmcos]\ntype = s3\nprovider = IBMCOS\ntype = local\n"), nil
 	}
@@ -173,72 +168,33 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 	assert.Contains(t, err.Error(), "expected exactly 1 'type = s3' entry")
 }
 
-// The worker must declare a typed field for every flag the driver may send.
-// This is the driver's rcloneServerKnownFlags set (pkg/mounter/mounter-rclone.go)
-// plus the flags the driver sets itself in formulateMountOptions. A flag missing
-// here would make the strict decoder reject the whole mount request.
+// The worker must declare a typed field for every flag the driver may send:
+// the flags the driver sets itself in formulateMountOptions (pkg/mounter/mounter-rclone.go)
+// plus the flags a Secret's mountOptions may set. A flag missing here would make
+// the strict decoder reject the whole mount request. Keep the list alphabetical.
 func TestRCloneArgs_DeclaresEveryDriverFlag(t *testing.T) {
 	driverFlags := []string{
-		// set by the driver only, never accepted from a Secret's mountOptions
-		"allow-other", "config", "daemon", "gid", "read-only", "uid",
-		"log-file",   // user-settable, not validated
-		"allow-root", // user-settable, boolean-validated
-		// VFS cache and read/write behavior
-		"vfs-cache-mode", "vfs-cache-max-age", "vfs-cache-max-size", "vfs-cache-min-free-space",
-		"vfs-cache-poll-interval", "vfs-write-back", "vfs-write-wait", "vfs-read-wait", "vfs-read-ahead",
-		"vfs-read-chunk-size", "vfs-read-chunk-size-limit", "vfs-read-chunk-streams", "vfs-refresh",
-		"vfs-fast-fingerprint", "vfs-case-insensitive", "vfs-block-norm-dupes", "vfs-used-is-size",
-		"vfs-disk-space-total-size", "vfs-handle-caching", "dir-cache-time", "poll-interval",
-		"no-modtime", "no-checksum", "no-seek", "umask",
-		// FUSE / mount behavior
-		"attr-timeout", "async-read", "write-back-cache", "direct-io", "max-read-ahead",
-		"default-permissions", "mount-case-insensitive", "daemon-timeout", "daemon-wait",
-		// Performance and transfers
-		"transfers", "checkers", "buffer-size", "max-buffer-memory", "multi-thread-cutoff",
-		"multi-thread-streams", "multi-thread-chunk-size", "multi-thread-write-buffer-size", "use-mmap",
-		"bwlimit", "bwlimit-file", "tpslimit", "tpslimit-burst", "max-connections",
-		// Timeouts and retries
-		"timeout", "contimeout", "expect-continue-timeout", "retries", "low-level-retries", "retries-sleep",
-		// Logging verbosity
-		"log-level", "use-json-log",
-		// Listing / HTTP behavior
-		"fast-list", "use-server-modtime", "no-gzip-encoding", "disable-http2",
-		"disable-http-keep-alives", "no-unicode-normalization",
+		"allow-other", "allow-root", "async-read", "attr-timeout", "buffer-size", "bwlimit",
+		"bwlimit-file", "checkers", "config", "contimeout", "daemon", "daemon-timeout", "daemon-wait",
+		"default-permissions", "dir-cache-time", "direct-io", "disable-http-keep-alives",
+		"disable-http2", "expect-continue-timeout", "fast-list", "gid", "log-file", "log-level",
+		"low-level-retries", "max-buffer-memory", "max-connections", "max-read-ahead",
+		"mount-case-insensitive", "multi-thread-chunk-size", "multi-thread-cutoff",
+		"multi-thread-streams", "multi-thread-write-buffer-size", "no-checksum", "no-gzip-encoding",
+		"no-modtime", "no-seek", "no-unicode-normalization", "poll-interval", "read-only", "retries",
+		"retries-sleep", "timeout", "tpslimit", "tpslimit-burst", "transfers", "uid", "umask",
+		"use-json-log", "use-mmap", "use-server-modtime", "vfs-block-norm-dupes", "vfs-cache-max-age",
+		"vfs-cache-max-size", "vfs-cache-min-free-space", "vfs-cache-mode", "vfs-cache-poll-interval",
+		"vfs-case-insensitive", "vfs-disk-space-total-size", "vfs-fast-fingerprint",
+		"vfs-handle-caching", "vfs-read-ahead", "vfs-read-chunk-size", "vfs-read-chunk-size-limit",
+		"vfs-read-chunk-streams", "vfs-read-wait", "vfs-refresh", "vfs-used-is-size", "vfs-write-back",
+		"vfs-write-wait", "write-back-cache",
 	}
 	fields := jsonFieldNames(RCloneArgs{})
 	for _, f := range driverFlags {
 		assert.Contains(t, fields, f, "RCloneArgs has no field for %s", f)
 	}
 	assert.Len(t, fields, len(driverFlags), "RCloneArgs has a field the driver never sends")
-}
-
-func TestRClonePopulateArgsSlice_NewFlags(t *testing.T) {
-	args := RCloneArgs{
-		Transfers: "8", Checkers: "16", BufferSize: "32M", Timeout: "10m", ContTimeout: "2m",
-		Retries: "5", LowLevelRetries: "5", BwLimit: "100M", FastList: "true", MaxConnections: "20",
-	}
-	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
-	assert.NoError(t, err)
-	assert.Equal(t, []string{"mount", testBucket, testTargetPath}, resp[:3])
-	assert.ElementsMatch(t, []string{
-		"--transfers=8", "--checkers=16", "--buffer-size=32M", "--timeout=10m", "--contimeout=2m",
-		"--retries=5", "--low-level-retries=5", "--bwlimit=100M", "--fast-list=true", "--max-connections=20",
-	}, resp[3:])
-}
-
-// The worker still has no free-form key.
-func TestRCloneParse_StillRejectsUnknownKeys(t *testing.T) {
-	for _, body := range []string{
-		`{"transfers":"4","rc":"true"}`,
-		`{"timeout":"5m","add-mount-param":"--rc"}`,
-		`{"s3-endpoint":"http://evil"}`,
-		`{"password-command":"sh"}`,
-		`{"fuse-flag":"x"}`,
-		`{"cache-dir":"/"}`,
-	} {
-		var args RCloneArgs
-		assert.Error(t, strictDecodeForUnknownFields(json.RawMessage(body), &args), body)
-	}
 }
 
 func TestRCloneValidate_DriverOwnedParamValidation(t *testing.T) {

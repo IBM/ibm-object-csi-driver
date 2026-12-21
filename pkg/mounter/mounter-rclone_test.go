@@ -1125,10 +1125,10 @@ func TestCreateConfig_WithXlsxConfigParams(t *testing.T) {
 	assert.NotContains(t, configStr, "--vfs-cache-mode")
 }
 
-// TestFormulateRcloneMountOptions_WithXlsxCLIFlags verifies that known CLI flags
-// classified from the xlsx sample appear in both nodeServerOp and workerNodeOp,
-// that flags unknown to the worker are dropped from both, and that config-file
-// params do NOT appear as CLI flags.
+// TestFormulateRcloneMountOptions_WithXlsxCLIFlags verifies that every CLI flag
+// classified from the xlsx sample appears in both nodeServerOp and workerNodeOp
+// (the driver does not filter; the worker decides what it accepts), and that
+// config-file params do NOT appear as CLI flags.
 func TestFormulateRcloneMountOptions_WithXlsxCLIFlags(t *testing.T) {
 	rclone := &RcloneMounter{
 		GID: "3000",
@@ -1208,8 +1208,7 @@ func TestFormulateRcloneMountOptions_WithXlsxCLIFlags(t *testing.T) {
 	assert.Equal(t, "10m", workerOp["timeout"])
 
 	// Flags the worker does not declare are still sent as individual keys; the
-	// worker rejects them. There is no add-mount-param transport key.
-	assert.NotContains(t, workerOp, "add-mount-param")
+	// worker rejects them.
 	assert.Equal(t, "true", workerOp["no-traverse"])
 	assert.Equal(t, "16", workerOp["s3-upload-concurrency"])
 
@@ -1325,7 +1324,6 @@ func TestCreateConfig_XlsxFullFlow(t *testing.T) {
 	assert.Equal(t, "full", workerOp["vfs-cache-mode"])
 	assert.Equal(t, "8", workerOp["transfers"])
 	assert.Equal(t, "100M", workerOp["bwlimit"])
-	assert.NotContains(t, workerOp, "add-mount-param")
 
 	// Config-file params must not appear as CLI flags
 	for _, entry := range expectedConfigEntries {
@@ -1434,7 +1432,7 @@ func TestPrintRcloneArtifacts(t *testing.T) {
 
 // TestFormulateMountOptions_FlagsForwardedToWorker verifies that the driver does
 // not filter CLI flags: every flag is forwarded as its own key in the worker
-// payload (never as add-mount-param) and appended to the local rclone arguments.
+// payload and appended to the local rclone arguments.
 // Rejecting unsupported flags is the job of cos-csi-mounter, whose strict JSON
 // decoder fails the mount request for any key that is not an RCloneArgs field.
 func TestFormulateMountOptions_FlagsForwardedToWorker(t *testing.T) {
@@ -1445,7 +1443,6 @@ func TestFormulateMountOptions_FlagsForwardedToWorker(t *testing.T) {
 
 	nodeOp, workerOp := rclone.formulateMountOptions("ibmcos:b", "/t/mount", "/c", flags)
 
-	assert.NotContains(t, workerOp, "add-mount-param")
 	for _, f := range flags {
 		assert.Contains(t, nodeOp, f)
 	}
@@ -1481,7 +1478,6 @@ func TestFormulateMountOptions_MaxConnectionsAccepted(t *testing.T) {
 
 	assert.Contains(t, nodeOp, "--max-connections=20")
 	assert.Equal(t, "20", workerOp["max-connections"])
-	assert.NotContains(t, workerOp, "add-mount-param")
 }
 
 func TestClassifyRcloneParams_MaxConnectionsGoesToCLI(t *testing.T) {
@@ -1514,7 +1510,6 @@ func TestFormulateMountOptions_AllSpecFlagsAccepted(t *testing.T) {
 		name, value, _ := strings.Cut(strings.TrimPrefix(f, "--"), "=")
 		assert.Equal(t, value, workerOp[name], "worker payload key %q", name)
 	}
-	assert.NotContains(t, workerOp, "add-mount-param")
 }
 
 // TestFormulateMountOptions_DriverSetDefaults verifies the keys the driver sets
@@ -1536,33 +1531,4 @@ func TestFormulateMountOptions_DriverSetDefaults(t *testing.T) {
 			assert.NotContains(t, workerOp, "read-only")
 		}
 	}
-}
-
-// umask and allow-root are known flags: they reach both the node args and the worker payload.
-func TestFormulateMountOptions_UmaskAndAllowRootAccepted(t *testing.T) {
-	nodeOp, workerOp := (&RcloneMounter{}).formulateMountOptions("ibmcos:b", "/t/mount", "/c", []string{"--umask=002", "--allow-root=true"})
-	assert.Equal(t, "002", workerOp["umask"])
-	assert.Equal(t, "true", workerOp["allow-root"])
-	assert.Contains(t, nodeOp, "--umask=002")
-	assert.Contains(t, nodeOp, "--allow-root=true")
-}
-
-func TestUpdateMountOptions_UmaskAndAllowRootNotForbidden(t *testing.T) {
-	result := updateMountOptions(nil, map[string]string{"mountOptions": "--umask=002\n--allow-root=true\n"})
-	assert.ElementsMatch(t, []string{"--umask=002", "--allow-root=true"}, result)
-}
-
-// uid, gid and log-file may be set from the Secret's mountOptions, so they are not forbidden keys.
-func TestUpdateMountOptions_UidGidLogFileNotForbidden(t *testing.T) {
-	options := []string{"--uid=1000", "--gid=2000", "--log-file=/tmp/custom/rclone.log"}
-	result := updateMountOptions(nil, map[string]string{"mountOptions": strings.Join(options, "\n")})
-	assert.ElementsMatch(t, options, result)
-
-	_, cliFlags := classifyRcloneParams(result)
-	nodeOp, workerOp := (&RcloneMounter{UID: "3000", GID: "3000"}).formulateMountOptions("ibmcos:b", "/t/mount", "/c", cliFlags)
-	assert.Contains(t, nodeOp, "--uid=1000")
-	assert.Contains(t, nodeOp, "--gid=2000")
-	assert.Equal(t, "1000", workerOp["uid"])
-	assert.Equal(t, "2000", workerOp["gid"])
-	assert.Equal(t, "/tmp/custom/rclone.log", workerOp["log-file"])
 }

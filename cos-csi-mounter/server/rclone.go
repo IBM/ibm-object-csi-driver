@@ -70,72 +70,72 @@ type RCloneArgs struct {
 	AllowRoot                  string `json:"allow-root,omitempty"`
 	AsyncRead                  string `json:"async-read,omitempty"`
 	AttrTimeout                string `json:"attr-timeout,omitempty"`
+	BufferSize                 string `json:"buffer-size,omitempty"`
+	BwLimit                    string `json:"bwlimit,omitempty"`
+	BwLimitFile                string `json:"bwlimit-file,omitempty"`
+	Checkers                   string `json:"checkers,omitempty"`
 	ConfigPath                 string `json:"config,omitempty"`
+	ContTimeout                string `json:"contimeout,omitempty"`
 	Daemon                     string `json:"daemon,omitempty"`
 	DaemonTimeout              string `json:"daemon-timeout,omitempty"`
 	DaemonWait                 string `json:"daemon-wait,omitempty"`
+	DefaultPermissions         string `json:"default-permissions,omitempty"`
 	DirCacheTime               string `json:"dir-cache-time,omitempty"`
 	DirectIO                   string `json:"direct-io,omitempty"`
+	DisableHTTPKeepAlives      string `json:"disable-http-keep-alives,omitempty"`
+	DisableHTTP2               string `json:"disable-http2,omitempty"`
+	ExpectContinueTimeout      string `json:"expect-continue-timeout,omitempty"`
+	FastList                   string `json:"fast-list,omitempty"`
 	GID                        string `json:"gid,omitempty"`
 	LogFile                    string `json:"log-file,omitempty"`
 	LogLevel                   string `json:"log-level,omitempty"`
+	LowLevelRetries            string `json:"low-level-retries,omitempty"`
+	MaxBufferMemory            string `json:"max-buffer-memory,omitempty"`
 	MaxConnections             string `json:"max-connections,omitempty"`
+	MaxReadAhead               string `json:"max-read-ahead,omitempty"`
+	MountCaseInsensitive       string `json:"mount-case-insensitive,omitempty"`
+	MultiThreadChunkSize       string `json:"multi-thread-chunk-size,omitempty"`
 	MultiThreadCutoff          string `json:"multi-thread-cutoff,omitempty"`
+	MultiThreadStreams         string `json:"multi-thread-streams,omitempty"`
+	MultiThreadWriteBufferSize string `json:"multi-thread-write-buffer-size,omitempty"`
+	NoChecksum                 string `json:"no-checksum,omitempty"`
+	NoGzipEncoding             string `json:"no-gzip-encoding,omitempty"`
 	NoModificationTime         string `json:"no-modtime,omitempty"`
+	NoSeek                     string `json:"no-seek,omitempty"`
+	NoUnicodeNormalization     string `json:"no-unicode-normalization,omitempty"`
 	PollInterval               string `json:"poll-interval,omitempty"`
 	ReadOnly                   string `json:"read-only,omitempty"`
+	Retries                    string `json:"retries,omitempty"`
+	RetriesSleep               string `json:"retries-sleep,omitempty"`
+	Timeout                    string `json:"timeout,omitempty"`
+	TPSLimit                   string `json:"tpslimit,omitempty"`
+	TPSLimitBurst              string `json:"tpslimit-burst,omitempty"`
+	Transfers                  string `json:"transfers,omitempty"`
 	UID                        string `json:"uid,omitempty"`
 	UMask                      string `json:"umask,omitempty"`
+	UseJSONLog                 string `json:"use-json-log,omitempty"`
+	UseMmap                    string `json:"use-mmap,omitempty"`
+	UseServerModtime           string `json:"use-server-modtime,omitempty"`
+	VfsBlockNormDupes          string `json:"vfs-block-norm-dupes,omitempty"`
 	VfsCacheMaxAge             string `json:"vfs-cache-max-age,omitempty"`
 	VfsCacheMaxSize            string `json:"vfs-cache-max-size,omitempty"`
 	VfsCacheMinFreeSpace       string `json:"vfs-cache-min-free-space,omitempty"`
 	VfsCacheMode               string `json:"vfs-cache-mode,omitempty"`
 	VfsCachePollInterval       string `json:"vfs-cache-poll-interval,omitempty"`
+	VfsCaseInsensitive         string `json:"vfs-case-insensitive,omitempty"`
 	VfsDiskSpaceTotalSize      string `json:"vfs-disk-space-total-size,omitempty"`
+	VfsFastFingerprint         string `json:"vfs-fast-fingerprint,omitempty"`
+	VfsHandleCaching           string `json:"vfs-handle-caching,omitempty"`
 	VfsReadAhead               string `json:"vfs-read-ahead,omitempty"`
 	VfsReadChunkSize           string `json:"vfs-read-chunk-size,omitempty"`
 	VfsReadChunkSizeLimit      string `json:"vfs-read-chunk-size-limit,omitempty"`
 	VfsReadChunkStreams        string `json:"vfs-read-chunk-streams,omitempty"`
 	VfsReadWait                string `json:"vfs-read-wait,omitempty"`
 	VfsRefresh                 string `json:"vfs-refresh,omitempty"`
+	VfsUsedIsSize              string `json:"vfs-used-is-size,omitempty"`
 	VfsWriteBack               string `json:"vfs-write-back,omitempty"`
 	VfsWriteWait               string `json:"vfs-write-wait,omitempty"`
 	WriteBackCache             string `json:"write-back-cache,omitempty"`
-	VfsFastFingerprint         string `json:"vfs-fast-fingerprint,omitempty"`
-	VfsCaseInsensitive         string `json:"vfs-case-insensitive,omitempty"`
-	VfsBlockNormDupes          string `json:"vfs-block-norm-dupes,omitempty"`
-	VfsUsedIsSize              string `json:"vfs-used-is-size,omitempty"`
-	VfsHandleCaching           string `json:"vfs-handle-caching,omitempty"`
-	NoChecksum                 string `json:"no-checksum,omitempty"`
-	NoSeek                     string `json:"no-seek,omitempty"`
-	MaxReadAhead               string `json:"max-read-ahead,omitempty"`
-	DefaultPermissions         string `json:"default-permissions,omitempty"`
-	MountCaseInsensitive       string `json:"mount-case-insensitive,omitempty"`
-	Transfers                  string `json:"transfers,omitempty"`
-	Checkers                   string `json:"checkers,omitempty"`
-	BufferSize                 string `json:"buffer-size,omitempty"`
-	MaxBufferMemory            string `json:"max-buffer-memory,omitempty"`
-	MultiThreadStreams         string `json:"multi-thread-streams,omitempty"`
-	MultiThreadChunkSize       string `json:"multi-thread-chunk-size,omitempty"`
-	MultiThreadWriteBufferSize string `json:"multi-thread-write-buffer-size,omitempty"`
-	UseMmap                    string `json:"use-mmap,omitempty"`
-	BwLimit                    string `json:"bwlimit,omitempty"`
-	BwLimitFile                string `json:"bwlimit-file,omitempty"`
-	TPSLimit                   string `json:"tpslimit,omitempty"`
-	TPSLimitBurst              string `json:"tpslimit-burst,omitempty"`
-	Timeout                    string `json:"timeout,omitempty"`
-	ContTimeout                string `json:"contimeout,omitempty"`
-	ExpectContinueTimeout      string `json:"expect-continue-timeout,omitempty"`
-	Retries                    string `json:"retries,omitempty"`
-	LowLevelRetries            string `json:"low-level-retries,omitempty"`
-	RetriesSleep               string `json:"retries-sleep,omitempty"`
-	UseJSONLog                 string `json:"use-json-log,omitempty"`
-	FastList                   string `json:"fast-list,omitempty"`
-	UseServerModtime           string `json:"use-server-modtime,omitempty"`
-	NoGzipEncoding             string `json:"no-gzip-encoding,omitempty"`
-	DisableHTTP2               string `json:"disable-http2,omitempty"`
-	DisableHTTPKeepAlives      string `json:"disable-http-keep-alives,omitempty"`
-	NoUnicodeNormalization     string `json:"no-unicode-normalization,omitempty"`
 }
 
 func (args RCloneArgs) PopulateArgsSlice(bucket, targetPath string) ([]string, error) {
