@@ -37,6 +37,7 @@ type S3FSArgs struct {
 	AllowOther              string `json:"allow_other,omitempty"`
 	AutoCache               string `json:"auto_cache,omitempty"`
 	CipherSuites            string `json:"cipher_suites,omitempty"`
+	CompatDir               string `json:"compat_dir,omitempty"`
 	ConnectTimeoutSeconds   string `json:"connect_timeout,omitempty"`
 	CurlDebug               string `json:"curldbg,omitempty"`
 	DebugLevel              string `json:"dbglevel,omitempty"`
@@ -156,6 +157,14 @@ func (args S3FSArgs) Validate(targetPath string) error {
 		if isBool := isBoolString(args.AutoCache); !isBool {
 			logger.Error("cannot convert value of auto_cache into boolean", zap.Any("auto_cache", args.AutoCache))
 			return fmt.Errorf("cannot convert value of auto_cache into boolean: %v", args.AutoCache)
+		}
+	}
+
+	// Check if value of compat_dir parameter is boolean "true" or "false"
+	if args.CompatDir != "" {
+		if isBool := isBoolString(args.CompatDir); !isBool {
+			logger.Error("cannot convert value of compat_dir into boolean", zap.Any("compat_dir", args.CompatDir))
+			return fmt.Errorf("cannot convert value of compat_dir into boolean: %v", args.CompatDir)
 		}
 	}
 

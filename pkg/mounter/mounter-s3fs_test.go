@@ -365,6 +365,40 @@ func TestFormulateOptions_AddMountParam(t *testing.T) {
 		assert.Equal(t, tt.want, exists)
 	}
 }
+func TestFormulateOptions_CompatDirWithObjectPath(t *testing.T) {
+	tests := []struct {
+		name       string
+		objectPath string
+		mountOpts  []string
+		wantWorker string // expected workerOp["compat_dir"], "" if absent
+		wantCount  int    // expected occurrences of compat_dir in node-server args
+	}{
+		{"no objectPath", "", nil, "", 0},
+		{"objectPath adds compat_dir", "/sub", nil, "true", 1},
+		{"user already set compat_dir", "/sub", []string{"compat_dir"}, "true", 1},
+		{"user set compat_dir without objectPath", "", []string{"compat_dir"}, "true", 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s3fs := &S3fsMounter{ObjectPath: tt.objectPath, MountOptions: tt.mountOpts, EndPoint: "https://s3.test.com"}
+			nodeOp, workerOp := s3fs.formulateMountOptions("bucket:/sub", "/target", "/passwd")
+
+			assert.Equal(t, tt.wantWorker, workerOp["compat_dir"])
+			count := 0
+			for _, a := range nodeOp {
+				if a == "compat_dir" {
+					count++
+				}
+			}
+			assert.Equal(t, tt.wantCount, count)
+		})
+	}
+}
+
+func TestGetKnownS3FSOptions_CompatDir(t *testing.T) {
+	assert.True(t, GetKnownS3FSOptions().Contains("compat_dir"))
+}
 
 func TestUpdateS3FSMountOptions_SpecialSecretFields(t *testing.T) {
 	tests := []struct {

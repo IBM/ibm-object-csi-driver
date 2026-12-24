@@ -59,6 +59,7 @@ func TestS3FSValidate_InvalidS3FSParamValues(t *testing.T) {
 	fields := []string{
 		"AllowOther",
 		"AutoCache",
+		"CompatDir",
 		"ConnectTimeoutSeconds",
 		"CurlDebug",
 		"GID",
