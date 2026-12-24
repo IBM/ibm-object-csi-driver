@@ -453,9 +453,11 @@ func (s3fs *S3fsMounter) formulateMountOptions(bucket, target, passwdFile string
 	// object-path mounts a sub-directory of the bucket, so directories created
 	// without a directory-marker object are not visible unless compat_dir is set.
 	// Add it by default unless the user already provided it via mount options.
-	if _, set := workerNodeOp["compat_dir"]; s3fs.ObjectPath != "" && !set {
-		nodeServerOp = append(nodeServerOp, "-o", "compat_dir")
-		workerNodeOp["compat_dir"] = "true"
+	if s3fs.ObjectPath != "" {
+		if _, set := workerNodeOp["compat_dir"]; !set {
+			nodeServerOp = append(nodeServerOp, "-o", "compat_dir")
+			workerNodeOp["compat_dir"] = "true"
+		}
 	}
 
 	// Add unknown mount options to workerNodeOp for mounter service
