@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -50,7 +51,6 @@ func TestRCloneValidate_PathValidatorFailed(t *testing.T) {
 func TestRCloneValidate_InvalidS3FSParamValues(t *testing.T) {
 	fields := []string{
 		"AllowOther",
-		"AllowRoot",
 		"AsyncRead",
 		"Daemon",
 		"DirectIO",
@@ -91,143 +91,45 @@ func TestRCloneValidate_PasswordFileNotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "rclone config file not found")
 }
 
-// --- AddMountParam tests ---
-
-func TestRClonePopulateArgsSlice_AddMountParam_AppendedSeparately(t *testing.T) {
+func TestRClonePopulateArgsSlice_MaxConnections(t *testing.T) {
 	args := RCloneArgs{
-		AddMountParam: "--transfers=4,--checkers=8",
+		MaxConnections: "20",
 	}
 
 	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
 	assert.NoError(t, err)
-	assert.Contains(t, resp, "--transfers=4")
-	assert.Contains(t, resp, "--checkers=8")
-	// add-mount-param itself must NOT appear as a --add-mount-param= argument
-	for _, v := range resp {
-		assert.NotContains(t, v, "--add-mount-param=")
+	expectedVal := []string{"mount", testBucket, testTargetPath, "--max-connections=20"}
+	assert.Equal(t, expectedVal, resp)
+}
+
+// --- Unknown keys are rejected ---
+
+// The strict decoder rejects any key that RCloneArgs does not declare, so a
+// request cannot pass flags the worker has no typed field for.
+func TestRCloneParse_UnknownKeysRejected(t *testing.T) {
+	for _, body := range []string{
+		`{"allow-other":"true","rc-serve":"true"}`,
+		`{"transfers":"4","rc":"true"}`,
+		`{"cache-dir":"/"}`,
+		`{"rc":"true"}`,
+		`{"rc-no-auth":"true"}`,
+		`{"rc-addr":"0.0.0.0:5572"}`,
+		`{"password-command":"sh"}`,
+		`{"fuse-flag":"x"}`,
+		`{"s3-endpoint":"http://evil"}`,
+	} {
+		var args RCloneArgs
+		err := strictDecodeForUnknownFields(json.RawMessage(body), &args)
+		assert.Error(t, err, body)
 	}
 }
 
-func TestRClonePopulateArgsSlice_AddMountParam_BooleanFlag(t *testing.T) {
-	args := RCloneArgs{
-		AddMountParam: "--no-traverse",
-	}
-
-	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
+func TestRCloneParse_KnownKeysAccepted(t *testing.T) {
+	var args RCloneArgs
+	err := strictDecodeForUnknownFields(json.RawMessage(`{"allow-other":"true","vfs-cache-mode":"writes"}`), &args)
 	assert.NoError(t, err)
-	assert.Contains(t, resp, "--no-traverse")
-}
-
-func TestRClonePopulateArgsSlice_AddMountParam_EmptyTokensSkipped(t *testing.T) {
-	args := RCloneArgs{
-		AddMountParam: "--transfers=4,,  ,--checkers=8",
-	}
-
-	resp, err := args.PopulateArgsSlice(testBucket, testTargetPath)
-	assert.NoError(t, err)
-	assert.Contains(t, resp, "--transfers=4")
-	assert.Contains(t, resp, "--checkers=8")
-}
-
-func TestRCloneValidate_AddMountParam_Valid(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	args := RCloneArgs{
-		AddMountParam: "--transfers=4,--checkers=8,--s3-upload-concurrency=16",
-	}
-	err := args.Validate(testTargetPath)
-	assert.NoError(t, err)
-}
-
-func TestRCloneValidate_AddMountParam_BooleanFlagNoValue(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	args := RCloneArgs{
-		AddMountParam: "--no-traverse,--use-mmap",
-	}
-	err := args.Validate(testTargetPath)
-	assert.NoError(t, err)
-}
-
-func TestRCloneValidate_AddMountParam_InvalidFormat_NoDoubleDash(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	args := RCloneArgs{
-		AddMountParam: "transfers=4",
-	}
-	err := args.Validate(testTargetPath)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "add-mount-param: invalid token")
-}
-
-func TestRCloneValidate_AddMountParam_InvalidFormat_SingleDash(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	args := RCloneArgs{
-		AddMountParam: "-transfers=4",
-	}
-	err := args.Validate(testTargetPath)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "add-mount-param: invalid token")
-}
-
-func TestRCloneValidate_AddMountParam_InvalidFormat_UppercaseFlagName(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	args := RCloneArgs{
-		AddMountParam: "--Transfers=4",
-	}
-	err := args.Validate(testTargetPath)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "add-mount-param: invalid token")
-}
-
-func TestRCloneValidate_AddMountParam_ReservedFlagName(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	// "config" is a known RCloneArgs field — override attempt must be rejected
-	args := RCloneArgs{
-		AddMountParam: "--config=/etc/passwd",
-	}
-	err := args.Validate(testTargetPath)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "add-mount-param: flag \"config\" is already a known parameter")
-}
-
-func TestRCloneValidate_AddMountParam_ReservedFlagName_VfsCache(t *testing.T) {
-	FileExists = func(path string) (bool, error) {
-		return true, nil
-	}
-
-	// "vfs-cache-mode" is a known field — must be rejected via add-mount-param
-	args := RCloneArgs{
-		AddMountParam: "--vfs-cache-mode=full",
-	}
-	err := args.Validate(testTargetPath)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "add-mount-param: flag \"vfs-cache-mode\" is already a known parameter")
-}
-
-func TestValidateAddMountParam_EmptyString(t *testing.T) {
-	err := validateAddMountParam("")
-	assert.NoError(t, err)
-}
-
-func TestValidateAddMountParam_OnlyCommas(t *testing.T) {
-	err := validateAddMountParam(",,,")
-	assert.NoError(t, err)
+	assert.Equal(t, "true", args.AllowOther)
+	assert.Equal(t, "writes", args.VfsCacheMode)
 }
 
 func TestValidateRcloneConfigFile(t *testing.T) {
@@ -241,7 +143,7 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 	err := validateRcloneConfigFile("/fake/rclone.conf")
 	assert.NoError(t, err)
 
-	// Invalid: type = local (HackerOne #4135843)
+	// Invalid: type = local
 	ReadConfigFile = func(path string) ([]byte, error) {
 		return []byte("[ibmcos]\ntype = s3\nprovider = IBMCOS\ntype = local\n"), nil
 	}
@@ -264,4 +166,85 @@ func TestValidateRcloneConfigFile(t *testing.T) {
 	err = validateRcloneConfigFile("/fake/rclone.conf")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "expected exactly 1 'type = s3' entry")
+}
+
+// The worker must declare a typed field for every flag the driver may send:
+// the flags the driver sets itself in formulateMountOptions (pkg/mounter/mounter-rclone.go)
+// plus the flags a Secret's mountOptions may set. A flag missing here would make
+// the strict decoder reject the whole mount request. Keep the list alphabetical.
+func TestRCloneArgs_DeclaresEveryDriverFlag(t *testing.T) {
+	driverFlags := []string{
+		"allow-other", "allow-root", "async-read", "attr-timeout", "buffer-size", "bwlimit",
+		"bwlimit-file", "checkers", "config", "contimeout", "daemon", "daemon-timeout", "daemon-wait",
+		"default-permissions", "dir-cache-time", "direct-io", "disable-http-keep-alives",
+		"disable-http2", "expect-continue-timeout", "fast-list", "gid", "log-file", "log-level",
+		"low-level-retries", "max-buffer-memory", "max-connections", "max-read-ahead",
+		"mount-case-insensitive", "multi-thread-chunk-size", "multi-thread-cutoff",
+		"multi-thread-streams", "multi-thread-write-buffer-size", "no-checksum", "no-gzip-encoding",
+		"no-modtime", "no-seek", "no-unicode-normalization", "poll-interval", "read-only", "retries",
+		"retries-sleep", "timeout", "tpslimit", "tpslimit-burst", "transfers", "uid", "umask",
+		"use-json-log", "use-mmap", "use-server-modtime", "vfs-block-norm-dupes", "vfs-cache-max-age",
+		"vfs-cache-max-size", "vfs-cache-min-free-space", "vfs-cache-mode", "vfs-cache-poll-interval",
+		"vfs-case-insensitive", "vfs-disk-space-total-size", "vfs-fast-fingerprint",
+		"vfs-handle-caching", "vfs-read-ahead", "vfs-read-chunk-size", "vfs-read-chunk-size-limit",
+		"vfs-read-chunk-streams", "vfs-read-wait", "vfs-refresh", "vfs-used-is-size", "vfs-write-back",
+		"vfs-write-wait", "write-back-cache",
+	}
+	fields := jsonFieldNames(RCloneArgs{})
+	for _, f := range driverFlags {
+		assert.Contains(t, fields, f, "RCloneArgs has no field for %s", f)
+	}
+	assert.Len(t, fields, len(driverFlags), "RCloneArgs has a field the driver never sends")
+}
+
+func TestRCloneValidate_DriverOwnedParamValidation(t *testing.T) {
+	origRead := ReadConfigFile
+	defer func() { ReadConfigFile = origRead }()
+	ReadConfigFile = func(path string) ([]byte, error) {
+		return []byte("[ibmcos]\ntype = s3\n"), nil
+	}
+
+	FileExists = func(path string) (bool, error) {
+		return true, nil
+	}
+
+	// log-file is not validated: any path is accepted
+	args := RCloneArgs{LogFile: "/var/log/rclone.log"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{LogFile: "/tmp/custom/rclone.log"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// allow-root must be a boolean
+	args = RCloneArgs{AllowRoot: "true"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{AllowRoot: "invalid-value"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid UID / GID
+	args = RCloneArgs{UID: "1000", GID: "2000"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// Invalid UID / GID (non-numeric / negative)
+	args = RCloneArgs{UID: "abc"}
+	assert.Error(t, args.Validate(testTargetPath))
+	args = RCloneArgs{GID: "-1"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid ConfigPath
+	args = RCloneArgs{ConfigPath: "/var/lib/coscsi-config/abc123/rclone.conf"}
+	assert.NoError(t, args.Validate(testTargetPath))
+
+	// Invalid ConfigPath (outside authorized directory or bad filename)
+	args = RCloneArgs{ConfigPath: "/etc/rclone.conf"}
+	assert.Error(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ConfigPath: "/var/lib/coscsi-config/abc123/evil.sh"}
+	assert.Error(t, args.Validate(testTargetPath))
+
+	// Valid and invalid ReadOnly
+	args = RCloneArgs{ReadOnly: "true"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ReadOnly: "false"}
+	assert.NoError(t, args.Validate(testTargetPath))
+	args = RCloneArgs{ReadOnly: "invalid"}
+	assert.Error(t, args.Validate(testTargetPath))
 }

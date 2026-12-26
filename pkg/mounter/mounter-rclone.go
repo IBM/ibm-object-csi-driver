@@ -58,54 +58,9 @@ var (
 	removeConfigFile = removeRcloneConfigFile
 )
 
-// rcloneServerKnownFlags is the set of flag names that correspond to typed
-// fields on the cos-csi-mounter server's RCloneArgs struct (i.e. the json tags
-// without the "add-mount-param" transport key itself). Any CLI flag whose name is
-// in this set is sent as its own key in the worker-node JSON payload.
-// All other CLI flags are accumulated into the "add-mount-param" transport key so
-// the server's strict JSON decoder does not reject them.
-//
-// This list must stay in sync with the json tags of RCloneArgs in
-// cos-csi-mounter/server/rclone.go.
-var rcloneServerKnownFlags = map[string]struct{}{
-	"allow-other":               {},
-	"allow-root":                {},
-	"async-read":                {},
-	"attr-timeout":              {},
-	"config":                    {},
-	"daemon":                    {},
-	"daemon-timeout":            {},
-	"daemon-wait":               {},
-	"dir-cache-time":            {},
-	"direct-io":                 {},
-	"gid":                       {},
-	"log-file":                  {},
-	"log-level":                 {},
-	"multi-thread-cutoff":       {},
-	"no-modtime":                {},
-	"poll-interval":             {},
-	"read-only":                 {},
-	"uid":                       {},
-	"umask":                     {},
-	"vfs-cache-max-age":         {},
-	"vfs-cache-max-size":        {},
-	"vfs-cache-min-free-space":  {},
-	"vfs-cache-mode":            {},
-	"vfs-cache-poll-interval":   {},
-	"vfs-disk-space-total-size": {},
-	"vfs-read-ahead":            {},
-	"vfs-read-chunk-size":       {},
-	"vfs-read-chunk-size-limit": {},
-	"vfs-read-chunk-streams":    {},
-	"vfs-read-wait":             {},
-	"vfs-refresh":               {},
-	"vfs-write-back":            {},
-	"vfs-write-wait":            {},
-	"write-back-cache":          {},
-}
-
 // rcloneForbiddenConfigKeys is the set of config keys that are forbidden from
-// being specified in secret mountOptions (e.g., to prevent backend hijacking or credential tampering).
+// being specified in secret mountOptions (e.g., to prevent backend hijacking, credential tampering,
+// or overriding driver-owned mount parameters).
 var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"type":                     {},
 	"provider":                 {},
@@ -120,6 +75,12 @@ var rcloneForbiddenConfigKeys = map[string]struct{}{
 	"v2_auth":                  {},
 	"auth_type":                {},
 	"client":                   {},
+	"config":                   {},
+	"read_only":                {},
+	"read-only":                {},
+	"daemon":                   {},
+	"allow_other":              {},
+	"allow-other":              {},
 }
 
 type RcloneMounterParams struct {
@@ -558,36 +519,23 @@ func (rclone *RcloneMounter) formulateMountOptions(bucket, target, configPathWit
 
 	// Append extra CLI flags classified from MountOptions (keys with "--" or single "-<letter>").
 	//
-	// Flags whose name is in rcloneServerKnownFlags map to a typed field on the
-	// server's RCloneArgs struct and are sent as individual JSON keys in the
-	// worker-node payload. All other additional rclone flags are passed as a comma-separated "add-mount-param" string.
-	var extraFlagTokens []string
+	// Each flag is sent as an individual key in the worker-node payload. Whether a
+	// flag is supported is decided by cos-csi-mounter: its strict JSON decoder
+	// rejects any key that is not a field of RCloneArgs, and the mount request fails.
 	for _, flag := range extraCLIFlags {
-		nodeServerOp = append(nodeServerOp, flag)
-
 		// Strip leading dashes and split on first "=" to get the flag name.
 		stripped := strings.TrimPrefix(flag, "--")
 		stripped = strings.TrimPrefix(stripped, "-")
 		parts := strings.SplitN(stripped, "=", 2)
 		flagName := parts[0]
-		if flagName == "" {
-			continue
-		}
 
-		if _, isKnown := rcloneServerKnownFlags[flagName]; isKnown {
-			// Known field: set/override the entry in workerNodeOp.
-			if len(parts) == 2 {
-				workerNodeOp[flagName] = parts[1]
-			} else {
-				workerNodeOp[flagName] = "true"
-			}
+		nodeServerOp = append(nodeServerOp, flag)
+		// Set/override the entry in workerNodeOp.
+		if len(parts) == 2 {
+			workerNodeOp[flagName] = parts[1]
 		} else {
-			// Unknown to the server: collect as-is for the add-mount-param transport key.
-			extraFlagTokens = append(extraFlagTokens, flag)
+			workerNodeOp[flagName] = "true"
 		}
-	}
-	if len(extraFlagTokens) > 0 {
-		workerNodeOp["add-mount-param"] = strings.Join(extraFlagTokens, ",")
 	}
 
 	return
