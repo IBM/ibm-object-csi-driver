@@ -250,7 +250,7 @@ func (s3fs *S3fsMounter) Unmount(target string) error {
 // classify options as known (standard s3fs) or unknown (custom for addMountParam)
 func GetKnownS3FSOptions() *pkgutils.Set {
 	return pkgutils.NewSetWithValues(
-		"allow_other", "auto_cache", "cipher_suites",
+		"allow_other", "auto_cache", "cipher_suites", "compat_dir",
 		"connect_timeout", "curldbg", "dbglevel",
 		"default_acl", "disable_noobj_cache", "endpoint",
 		"gid", "ibm_iam_auth", "ibm_iam_endpoint",
@@ -448,6 +448,14 @@ func (s3fs *S3fsMounter) formulateMountOptions(bucket, target, passwdFile string
 	} else {
 		nodeServerOp = append(nodeServerOp, "-o", "default_acl=private")
 		workerNodeOp["default_acl"] = "private"
+	}
+
+	// object-path mounts a sub-directory of the bucket, so directories created
+	// without a directory-marker object are not visible unless compat_dir is set.
+	// Add it by default unless the user already provided it via mount options.
+	if s3fs.ObjectPath != "" && workerNodeOp["compat_dir"] == "" {
+		nodeServerOp = append(nodeServerOp, "-o", "compat_dir")
+		workerNodeOp["compat_dir"] = "true"
 	}
 
 	// Add unknown mount options to workerNodeOp for mounter service
