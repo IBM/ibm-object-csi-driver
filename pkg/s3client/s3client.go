@@ -17,18 +17,20 @@
 package s3client
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	rc "github.com/IBM/ibm-cos-sdk-go-config/v2/resourceconfigurationv1"
-	"github.com/IBM/ibm-cos-sdk-go/aws"
-	"github.com/IBM/ibm-cos-sdk-go/aws/awserr"
-	"github.com/IBM/ibm-cos-sdk-go/aws/credentials"
-	"github.com/IBM/ibm-cos-sdk-go/aws/credentials/ibmiam"
-	"github.com/IBM/ibm-cos-sdk-go/aws/session"
-	"github.com/IBM/ibm-cos-sdk-go/service/s3"
+	"github.com/IBM/ibm-cos-sdk-go-v2/aws"
+	"github.com/IBM/ibm-cos-sdk-go-v2/credentials"
+	"github.com/IBM/ibm-cos-sdk-go-v2/credentials/ibmiam"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3/types"
 	"github.com/IBM/ibm-object-csi-driver/pkg/constants"
+	"github.com/aws/smithy-go"
 	"go.uber.org/zap"
 )
 
@@ -92,13 +94,13 @@ func NewObjectStorageSessionFactory() *COSSessionFactory {
 }
 
 type s3API interface {
-	HeadBucket(input *s3.HeadBucketInput) (*s3.HeadBucketOutput, error)
-	CreateBucket(input *s3.CreateBucketInput) (*s3.CreateBucketOutput, error)
-	ListObjects(input *s3.ListObjectsInput) (*s3.ListObjectsOutput, error)
-	ListObjectsV2(input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error)
-	DeleteObject(input *s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error)
-	DeleteBucket(input *s3.DeleteBucketInput) (*s3.DeleteBucketOutput, error)
-	PutBucketVersioning(input *s3.PutBucketVersioningInput) (*s3.PutBucketVersioningOutput, error)
+	HeadBucket(ctx context.Context, input *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error)
+	CreateBucket(ctx context.Context, input *s3.CreateBucketInput, optFns ...func(*s3.Options)) (*s3.CreateBucketOutput, error)
+	ListObjects(ctx context.Context, input *s3.ListObjectsInput, optFns ...func(*s3.Options)) (*s3.ListObjectsOutput, error)
+	ListObjectsV2(ctx context.Context, input *s3.ListObjectsV2Input, optFns ...func(*s3.Options)) (*s3.ListObjectsV2Output, error)
+	DeleteObject(ctx context.Context, input *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+	DeleteBucket(ctx context.Context, input *s3.DeleteBucketInput, optFns ...func(*s3.Options)) (*s3.DeleteBucketOutput, error)
+	PutBucketVersioning(ctx context.Context, input *s3.PutBucketVersioningInput, optFns ...func(*s3.Options)) (*s3.PutBucketVersioningOutput, error)
 }
 
 type rcAPI interface {
@@ -116,7 +118,7 @@ func (f *defaultRCClientFactory) NewResourceConfigurationV1(options *rc.Resource
 }
 
 func (s *COSSession) CheckBucketAccess(bucket string) error {
-	_, err := s.svc.HeadBucket(&s3.HeadBucketInput{
+	_, err := s.svc.HeadBucket(context.Background(), &s3.HeadBucketInput{
 		Bucket: aws.String(bucket),
 	})
 	return err
@@ -128,9 +130,9 @@ func (s *COSSession) CheckObjectPathExistence(bucket string, objectpath string) 
 	if !strings.HasSuffix(objectpath, "/") {
 		objectpath = objectpath + "/"
 	}
-	resp, err := s.svc.ListObjectsV2(&s3.ListObjectsV2Input{
+	resp, err := s.svc.ListObjectsV2(context.Background(), &s3.ListObjectsV2Input{
 		Bucket:  aws.String(bucket),
-		MaxKeys: aws.Int64(1),
+		MaxKeys: aws.Int32(1),
 		Prefix:  aws.String(objectpath),
 	})
 	if err != nil {
@@ -147,25 +149,18 @@ func (s *COSSession) CheckObjectPathExistence(bucket string, objectpath string) 
 }
 
 func (s *COSSession) CreateBucket(bucket, kpRootKeyCrn string) (res string, err error) {
+	input := &s3.CreateBucketInput{
+		Bucket: aws.String(bucket),
+	}
 	if kpRootKeyCrn != "" {
-		_, err = s.svc.CreateBucket(&s3.CreateBucketInput{
-			Bucket:                      aws.String(bucket),
-			IBMSSEKPCustomerRootKeyCrn:  aws.String(kpRootKeyCrn),
-			IBMSSEKPEncryptionAlgorithm: aws.String(constants.KPEncryptionAlgorithm),
-		})
-	} else {
-		_, err = s.svc.CreateBucket(&s3.CreateBucketInput{
-			Bucket: aws.String(bucket),
-		})
+		input.IBMSSEKPCustomerRootKeyCrn = aws.String(kpRootKeyCrn)
+		input.IBMSSEKPEncryptionAlgorithm = aws.String(constants.KPEncryptionAlgorithm)
 	}
 
+	_, err = s.svc.CreateBucket(context.Background(), input)
 	if err != nil {
-		// TODO
-		// CreateVolume: Unable to create the bucket: %BucketAlreadyExists:
-		// The requested bucket name is not available. The bucket namespace is shared by all users of the system.
-		// Please select a different name and try again.
-
-		if aerr, ok := err.(awserr.Error); ok && aerr.Code() == "BucketAlreadyOwnedByYou" {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "BucketAlreadyOwnedByYou" || apiErr.ErrorCode() == "BucketAlreadyExists") {
 			s.logger.Warn("bucket already exists", zap.String("bucket", bucket))
 			return fmt.Sprintf("bucket '%s' already exists", bucket), nil
 		}
@@ -176,12 +171,13 @@ func (s *COSSession) CreateBucket(bucket, kpRootKeyCrn string) (res string, err 
 }
 
 func (s *COSSession) DeleteBucket(bucket string) error {
-	resp, err := s.svc.ListObjects(&s3.ListObjectsInput{
+	resp, err := s.svc.ListObjects(context.Background(), &s3.ListObjectsInput{
 		Bucket: aws.String(bucket),
 	})
 
 	if err != nil {
-		if aerr, ok := err.(awserr.Error); ok && aerr.Code() == "NoSuchBucket" {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchBucket" {
 			s.logger.Warn("bucket already deleted", zap.String("bucket", bucket))
 			return nil
 		}
@@ -190,7 +186,7 @@ func (s *COSSession) DeleteBucket(bucket string) error {
 	}
 
 	for _, key := range resp.Contents {
-		_, err = s.svc.DeleteObject(&s3.DeleteObjectInput{
+		_, err = s.svc.DeleteObject(context.Background(), &s3.DeleteObjectInput{
 			Bucket: aws.String(bucket),
 			Key:    key.Key,
 		})
@@ -200,7 +196,7 @@ func (s *COSSession) DeleteBucket(bucket string) error {
 		}
 	}
 
-	_, err = s.svc.DeleteBucket(&s3.DeleteBucketInput{
+	_, err = s.svc.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
 		Bucket: aws.String(bucket),
 	})
 
@@ -208,15 +204,15 @@ func (s *COSSession) DeleteBucket(bucket string) error {
 }
 
 func (s *COSSession) SetBucketVersioning(bucket string, enable bool) error {
-	status := s3.BucketVersioningStatusSuspended
+	status := types.BucketVersioningStatusSuspended
 	if enable {
-		status = s3.BucketVersioningStatusEnabled
+		status = types.BucketVersioningStatusEnabled
 	}
 	s.logger.Info("Setting versioning for bucket", zap.String("bucket", bucket), zap.Bool("enable", enable))
-	_, err := s.svc.PutBucketVersioning(&s3.PutBucketVersioningInput{
+	_, err := s.svc.PutBucketVersioning(context.Background(), &s3.PutBucketVersioningInput{
 		Bucket: aws.String(bucket),
-		VersioningConfiguration: &s3.VersioningConfiguration{
-			Status: aws.String(status),
+		VersioningConfiguration: &types.VersioningConfiguration{
+			Status: status,
 		},
 	})
 	if err != nil {
@@ -236,21 +232,25 @@ func NewS3Client(lgr *zap.Logger) (ObjectStorageSession, error) {
 
 // NewObjectStorageSession method creates a new object store session
 func (s *COSSessionFactory) NewObjectStorageSession(endpoint, locationConstraint string, creds *ObjectStorageCredentials, lgr *zap.Logger) ObjectStorageSession {
-	var sdkCreds *credentials.Credentials
+	var sdkCreds aws.CredentialsProvider
 	if creds.AuthType == "iam" {
-		sdkCreds = ibmiam.NewStaticCredentials(aws.NewConfig(), creds.IAMEndpoint+"/identity/token", creds.APIKey, creds.ServiceInstanceID)
+		sdkCreds = ibmiam.NewStaticCredentials(creds.IAMEndpoint+"/identity/token", creds.APIKey, creds.ServiceInstanceID)
 	} else {
-		sdkCreds = credentials.NewStaticCredentials(creds.AccessKey, creds.SecretKey, "")
+		sdkCreds = credentials.NewStaticCredentialsProvider(creds.AccessKey, creds.SecretKey, "")
 	}
-	sess := session.Must(session.NewSession(&aws.Config{
-		S3ForcePathStyle: aws.Bool(true),
-		Endpoint:         aws.String(endpoint),
-		Credentials:      sdkCreds,
-		Region:           aws.String(locationConstraint),
-	}))
+
+	cfg := aws.Config{
+		Region:      locationConstraint,
+		Credentials: sdkCreds,
+	}
+
+	svc := s3.NewFromConfig(cfg, func(o *s3.Options) {
+		o.BaseEndpoint = aws.String(endpoint)
+		o.UsePathStyle = true
+	})
 
 	return &COSSession{
-		svc:             s3.New(sess),
+		svc:             svc,
 		logger:          lgr,
 		rcClientFactory: &defaultRCClientFactory{},
 	}

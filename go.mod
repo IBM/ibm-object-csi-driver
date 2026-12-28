@@ -4,11 +4,13 @@ go 1.26.12
 
 require (
 	github.com/IBM/go-sdk-core/v5 v5.23.2
-	github.com/IBM/ibm-cos-sdk-go v1.14.1
 	github.com/IBM/ibm-cos-sdk-go-config/v2 v2.3.0
+	github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0
+	github.com/IBM/ibm-cos-sdk-go-v2/credentials v1.17.68
+	github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4
 	github.com/IBM/ibm-csi-common v1.1.27
 	github.com/IBM/ibmcloud-volume-interface v1.2.21
-	github.com/aws/smithy-go v1.27.4
+	github.com/aws/smithy-go v1.27.10
 	github.com/container-storage-interface/spec v1.12.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/uuid v1.6.0
@@ -34,6 +36,19 @@ require (
 	cel.dev/expr v0.25.2 // indirect
 	cyphar.com/go-pathrs v0.2.2 // indirect
 	github.com/BurntSushi/toml v1.0.0 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2 v1.1.0 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/aws/protocol/eventstream v1.6.10 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/config v1.29.15 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/credentials v1.17.68 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/configsources v1.3.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/endpoints/v2 v2.6.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/ini v1.8.3 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/internal/v4a v1.3.35 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/accept-encoding v1.12.3 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/checksum v1.7.2 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/presigned-url v1.12.16 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/internal/s3shared v1.18.16 // indirect
+	github.com/IBM/ibm-cos-sdk-go-v2/service/s3 v1.79.4 // indirect
 	github.com/IBM/secret-utils-lib v1.1.16 // indirect
 	github.com/Masterminds/semver/v3 v3.4.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect

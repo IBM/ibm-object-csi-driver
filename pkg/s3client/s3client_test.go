@@ -1,14 +1,16 @@
 package s3client
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/IBM/go-sdk-core/v5/core"
 	rc "github.com/IBM/ibm-cos-sdk-go-config/v2/resourceconfigurationv1"
-	"github.com/IBM/ibm-cos-sdk-go/aws/awserr"
-	"github.com/IBM/ibm-cos-sdk-go/service/s3"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3"
+	"github.com/IBM/ibm-cos-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
 )
@@ -64,35 +66,35 @@ var (
 	errFoo     = errors.New(errFooMsg)
 )
 
-func (a *fakeS3API) HeadBucket(input *s3.HeadBucketInput) (*s3.HeadBucketOutput, error) {
+func (a *fakeS3API) HeadBucket(ctx context.Context, input *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
 	return nil, a.ErrHeadBucket
 }
 
-func (a *fakeS3API) CreateBucket(input *s3.CreateBucketInput) (*s3.CreateBucketOutput, error) {
+func (a *fakeS3API) CreateBucket(ctx context.Context, input *s3.CreateBucketInput, optFns ...func(*s3.Options)) (*s3.CreateBucketOutput, error) {
 	return nil, a.ErrCreateBucket
 }
 
-func (a *fakeS3API) PutBucketVersioning(input *s3.PutBucketVersioningInput) (*s3.PutBucketVersioningOutput, error) {
+func (a *fakeS3API) PutBucketVersioning(ctx context.Context, input *s3.PutBucketVersioningInput, optFns ...func(*s3.Options)) (*s3.PutBucketVersioningOutput, error) {
 	return &s3.PutBucketVersioningOutput{}, a.ErrPutBucketVersioning
 }
 
-func (a *fakeS3API) ListObjects(input *s3.ListObjectsInput) (*s3.ListObjectsOutput, error) {
+func (a *fakeS3API) ListObjects(ctx context.Context, input *s3.ListObjectsInput, optFns ...func(*s3.Options)) (*s3.ListObjectsOutput, error) {
 	return &s3.ListObjectsOutput{
-		Contents: []*s3.Object{{Key: &testObject}},
+		Contents: []types.Object{{Key: &testObject}},
 	}, a.ErrListObjects
 }
 
-func (a *fakeS3API) ListObjectsV2(input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
+func (a *fakeS3API) ListObjectsV2(ctx context.Context, input *s3.ListObjectsV2Input, optFns ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
 	return &s3.ListObjectsV2Output{
-		Contents: []*s3.Object{{Key: &testObject}},
+		Contents: []types.Object{{Key: &testObject}},
 	}, a.ErrListObjectsV2
 }
 
-func (a *fakeS3API) DeleteObject(input *s3.DeleteObjectInput) (*s3.DeleteObjectOutput, error) {
+func (a *fakeS3API) DeleteObject(ctx context.Context, input *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	return nil, a.ErrDeleteObject
 }
 
-func (a *fakeS3API) DeleteBucket(input *s3.DeleteBucketInput) (*s3.DeleteBucketOutput, error) {
+func (a *fakeS3API) DeleteBucket(ctx context.Context, input *s3.DeleteBucketInput, optFns ...func(*s3.Options)) (*s3.DeleteBucketOutput, error) {
 	return nil, a.ErrDeleteBucket
 }
 
@@ -179,7 +181,7 @@ func Test_CreateBucketAccess_Error(t *testing.T) {
 }
 
 func Test_CreateBucketAccess_BucketAlreadyExists_Positive(t *testing.T) {
-	sess := getSession(&fakeS3API{ErrCreateBucket: awserr.New("BucketAlreadyOwnedByYou", "", errFoo)})
+	sess := getSession(&fakeS3API{ErrCreateBucket: &smithy.GenericAPIError{Code: "BucketAlreadyOwnedByYou", Message: "Bucket already owned by you"}})
 	_, err := sess.CreateBucket(testBucket, testKpRootKeyCrn)
 	assert.NoError(t, err)
 }
@@ -211,7 +213,7 @@ func Test_SetBucketVersioning_Error(t *testing.T) {
 }
 
 func Test_DeleteBucket_BucketAlreadyDeleted_Positive(t *testing.T) {
-	sess := getSession(&fakeS3API{ErrListObjects: awserr.New("NoSuchBucket", "", errFoo)})
+	sess := getSession(&fakeS3API{ErrListObjects: &smithy.GenericAPIError{Code: "NoSuchBucket", Message: "The specified bucket does not exist"}})
 	err := sess.DeleteBucket(testBucket)
 	assert.NoError(t, err)
 }

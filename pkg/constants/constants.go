@@ -12,7 +12,7 @@ const (
 	// plugin MUST NOT set negative values here.
 	DefaultVolumesPerNode = 0
 
-	KPEncryptionAlgorithm = "AES256" // https://github.com/IBM/ibm-cos-sdk-go/blob/master/service/s3/api.go#L9130-L9136
+	KPEncryptionAlgorithm = "AES256" // https://github.com/IBM/ibm-cos-sdk-go-v2/blob/master/service/s3/types/types.go
 
 	S3FS             = "s3fs"
 	RClone           = "rclone"
